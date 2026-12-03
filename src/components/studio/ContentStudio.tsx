@@ -105,6 +105,7 @@ export function ContentStudio({
   );
   const [activeTab, setActiveTab] = useState<StudioTab>("media");
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(true);
+  const [mobilePreviewLarge, setMobilePreviewLarge] = useState(false);
 
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [uploadingMusic, setUploadingMusic] = useState(false);
@@ -657,23 +658,40 @@ export function ContentStudio({
       )}
 
       {/* Mobile Preview Collapsible Drawer */}
-      <div className="lg:hidden rounded-2xl border border-slate-200 bg-white p-3">
-        <button
-          type="button"
-          onClick={() => setMobilePreviewOpen((o) => !o)}
-          className="flex w-full items-center justify-between text-xs font-medium text-charcoal"
-        >
+      <div className="sticky top-1 z-40 -mx-1 lg:hidden rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-[0_10px_30px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+        <div className="flex w-full items-center justify-between text-xs font-medium text-charcoal">
           <span className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-navy" />
-            Live 9:16 Reel Preview ({timeline.totalDurationSec.toFixed(1)}s)
+            Live Preview ({timeline.totalDurationSec.toFixed(1)}s)
           </span>
-          <span className="text-charcoal/65">
-            {mobilePreviewOpen ? "Hide ▲" : "Show ▼"}
+          <span className="flex items-center gap-1">
+            {mobilePreviewOpen && (
+              <button
+                type="button"
+                onClick={() => setMobilePreviewLarge((l) => !l)}
+                className="rounded-lg px-2.5 py-1.5 text-charcoal/70 touch-manipulation"
+              >
+                {mobilePreviewLarge ? "Smaller" : "Larger"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setMobilePreviewOpen((o) => !o)}
+              className="rounded-lg px-2.5 py-1.5 text-charcoal/70 touch-manipulation"
+            >
+              {mobilePreviewOpen ? "Hide ▲" : "Show ▼"}
+            </button>
           </span>
-        </button>
+        </div>
         {mobilePreviewOpen && (
-          <div className="mt-3">
-            <StudioPreview project={project} compact />
+          <div className="mt-2">
+            {mobilePreviewLarge ? (
+              <div className="max-h-[62vh] overflow-y-auto">
+                <StudioPreview project={project} compact />
+              </div>
+            ) : (
+              <StudioPreview project={project} mini />
+            )}
           </div>
         )}
       </div>
@@ -683,7 +701,7 @@ export function ContentStudio({
         {/* Left: Step Tabs & Editor Panel */}
         <div className="min-w-0 space-y-4">
           {/* Tab Strip */}
-          <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5">
             {tabs.map((tab, idx) => {
               const active = activeTab === tab.id;
               return (

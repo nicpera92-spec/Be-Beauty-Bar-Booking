@@ -13,6 +13,7 @@ import type { StudioProject } from "@/lib/studio/types";
 interface StudioPreviewProps {
   project: StudioProject;
   compact?: boolean;
+  mini?: boolean;
 }
 
 const PREVIEW_W = 540;
@@ -25,7 +26,7 @@ function formatTime(sec: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export function StudioPreview({ project, compact = false }: StudioPreviewProps) {
+export function StudioPreview({ project, compact = false, mini = false }: StudioPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaRef = useRef<LoadedMediaMap>({ clips: new Map(), logo: null });
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -273,6 +274,103 @@ export function StudioPreview({ project, compact = false }: StudioPreviewProps) 
     handleScrub(0);
     setIsPlaying(true);
   };
+
+  if (mini) {
+    return (
+      <div className="flex items-stretch gap-3">
+        <div
+          className="relative aspect-[9/16] w-[92px] shrink-0 cursor-pointer select-none overflow-hidden rounded-xl border border-slate-200 bg-[#0b090c] shadow-lg"
+          onClick={handleTogglePlay}
+          role="button"
+          tabIndex={0}
+          aria-label={isPlaying ? "Pause Reel preview" : "Play Reel preview"}
+          onKeyDown={(e) => {
+            if (e.key === " " || e.key === "Enter") {
+              e.preventDefault();
+              handleTogglePlay();
+            }
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            width={PREVIEW_W}
+            height={PREVIEW_H}
+            className="block h-full w-full object-contain"
+          />
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col justify-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleTogglePlay}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e6c88a] text-[#120d14] touch-manipulation"
+              title={isPlaying ? "Pause" : "Play"}
+              aria-label={isPlaying ? "Pause" : "Play"}
+            >
+              {isPlaying ? (
+                <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+                </svg>
+              ) : (
+                <svg className="h-4 w-4 translate-x-0.5" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M8 5.14v14l11-7-11-7z" />
+                </svg>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleRestart}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-300 text-charcoal/80 touch-manipulation"
+              title="Replay from start"
+              aria-label="Replay from start"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+            </button>
+            {project.music && (
+              <button
+                type="button"
+                onClick={() => setIsMuted((m) => !m)}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-300 text-charcoal/80 touch-manipulation"
+                title={isMuted ? "Unmute music" : "Mute music"}
+                aria-label={isMuted ? "Unmute music" : "Mute music"}
+              >
+                {isMuted ? (
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                  </svg>
+                ) : (
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.536 8.464a5 5 0 010 7.072M18.364 5.636a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                  </svg>
+                )}
+              </button>
+            )}
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={totalSec}
+            step={0.05}
+            value={Math.min(totalSec, currentTime)}
+            onChange={(e) => handleScrub(parseFloat(e.target.value))}
+            aria-label="Timeline position"
+            className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-400/40 accent-[#d4af68]"
+          />
+          <div className="font-mono text-[11px] text-charcoal/70">
+            <span className="text-charcoal">{formatTime(currentTime)}</span>
+            <span className="mx-1 opacity-50">/</span>
+            <span>{formatTime(totalSec)}</span>
+            <span className="ml-2 font-sans opacity-70">
+              {project.clips.length} clip{project.clips.length === 1 ? "" : "s"}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col items-center">
