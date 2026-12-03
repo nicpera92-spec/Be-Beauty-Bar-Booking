@@ -1,4 +1,15 @@
 import {
+  buildCssFilterString,
+  drawAdjustmentOverlays,
+  drawCapCutClip,
+  drawOverlayLayer,
+  drawStickerLayer,
+  drawTextLayer,
+  drawVideoEffectLayer,
+  getCameraShakeOffset,
+} from "./capcutEffects";
+import {
+  computeClipSourceVideoTime,
   computeCoverCrop,
   easeInOutCubic,
   easeOutQuint,
@@ -16,6 +27,8 @@ import type {
 export type LoadedMediaMap = {
   clips: Map<string, HTMLImageElement | HTMLVideoElement>;
   logo: HTMLImageElement | null;
+  overlays?: Map<string, HTMLImageElement | HTMLVideoElement>;
+  stickers?: Map<string, HTMLImageElement>;
 };
 
 type DrawableSource = {
@@ -955,18 +968,45 @@ function drawSingleClipSegment(
   const clip = project.clips[seg.clipIndex];
   const el = clip ? media.clips.get(clip.id) : undefined;
   const src = el ? getSourceDims(el) : null;
-  if (!src) {
-    ctx.fillStyle = project.branding.backgroundColor;
+  if (!src || !clip) {
+    ctx.fillStyle = project.canvasBgColor || project.branding.backgroundColor;
     ctx.fillRect(0, 0, w, h);
     return;
   }
-  const progress = Math.max(0, Math.min(1, localTime / Math.max(0.01, seg.durationSec)));
-  drawClipMedia(ctx, src, 0, 0, w, h, progress, seg.motion, project.motionIntensity, extraScale);
+  drawCapCutClip(
+    ctx,
+    src,
+    clip,
+    project,
+    w,
+    h,
+    localTime,
+    seg.durationSec,
+    seg.motion,
+    project.motionIntensity,
+    extraScale
+  );
+}
+
+function drawPrevSegment(
+  ctx: CanvasRenderingContext2D,
+  prev: TimelineSegment,
+  project: StudioProject,
+  media: LoadedMediaMap,
+  w: number,
+  h: number,
+  extraScale = 1
+) {
+  if (prev.kind === "clip") {
+    drawSingleClipSegment(ctx, prev, project, media, w, h, prev.durationSec, extraScale);
+  } else if (prev.kind === "before-after") {
+    drawBeforeAfterSegment(ctx, prev, project, media, w, h, prev.durationSec);
+  }
 }
 
 /**
  * Pure frame renderer for any timestamp t (in seconds).
- * Used identically by both the real-time preview canvas and the 1080×1920 MP4 export pipeline.
+ * Used identically by both the real-time preview canvas and the MP4 export pipeline.
  */
 export function renderReelFrame(
   ctx: CanvasRenderingContext2D,
@@ -980,7 +1020,7 @@ export function renderReelFrame(
   const t = Math.max(0, Math.min(timeline.totalDurationSec, timeSec));
 
   ctx.save();
-  ctx.fillStyle = project.branding.backgroundColor;
+  ctx.fillStyle = project.canvasBgColor || project.branding.backgroundColor;
   ctx.fillRect(0, 0, w, h);
 
   // Locate active segment
@@ -994,13 +1034,28 @@ export function renderReelFrame(
   const inTransition = prev !== null && transDur > 0 && localTime < transDur;
   const transP = inTransition ? easeInOutCubic(localTime / transDur) : 1;
 
+  // Apply active camera shake to base footage
+  const shake = getCameraShakeOffset(project.effects, t, w);
+  const hasShake = Math.abs(shake.dx) > 0.1 || Math.abs(shake.dy) > 0.1 || Math.abs(shake.rot) > 0.0005;
+
+  // Global CSS color filter (Filter preset + intensity + global manual Adjust)
+  const globalFilter = buildCssFilterString(
+    project.colorGrade,
+    project.filterIntensity ?? 1,
+    project.adjustments
+  );
+
+  ctx.save();
+  if (hasShake) {
+    ctx.translate(w / 2 + shake.dx, h / 2 + shake.dy);
+    ctx.rotate(shake.rot);
+    ctx.scale(1.04, 1.04);
+    ctx.translate(-w / 2, -h / 2);
+  }
+
   if (active.kind === "outro") {
     if (inTransition && prev) {
-      if (prev.kind === "clip") {
-        drawSingleClipSegment(ctx, prev, project, media, w, h, prev.durationSec);
-      } else if (prev.kind === "before-after") {
-        drawBeforeAfterSegment(ctx, prev, project, media, w, h, prev.durationSec);
-      }
+      drawPrevSegment(ctx, prev, project, media, w, h);
       drawColorGradeAndVignette(ctx, w, h, project.colorGrade, project.branding.accentColor);
       ctx.save();
       ctx.globalAlpha = transP;
@@ -1012,85 +1067,160 @@ export function renderReelFrame(
     if (project.branding.showShimmer) {
       drawLuxuryShimmer(ctx, w, h, t, project.branding.accentColor);
     }
+    // Still render custom text/stickers/effects that extend onto the outro
+    for (const fx of project.effects ?? []) {
+      drawVideoEffectLayer(ctx, fx, w, h, t, project.branding.accentColor);
+    }
+    for (const layer of project.textLayers ?? []) {
+      drawTextLayer(ctx, layer, w, h, t, project.branding.accentColor);
+    }
+    for (const st of project.stickers ?? []) {
+      const img = media.stickers?.get(st.id) ?? null;
+      drawStickerLayer(ctx, st, img, w, h, t, project.branding.accentColor);
+    }
+    ctx.restore();
     ctx.restore();
     return;
   }
 
-  // Draw base + transition from previous segment
+  // Apply global CSS filter to base footage & transitions
+  ctx.save();
+  if (globalFilter !== "none") {
+    try {
+      ctx.filter = globalFilter;
+    } catch {
+      // Fallback
+    }
+  }
+
+  // Draw base + per-cut or global transition from previous segment
   if (inTransition && prev && active.kind === "clip") {
-    const style = project.transition;
-    if (style === "dip-dark" || style === "dip-gold") {
+    const style = active.transitionStyle ?? project.transition;
+    if (style === "none") {
+      drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
+    } else if (style === "dip-dark" || style === "dip-gold" || style === "dip-white") {
+      const dipColor =
+        style === "dip-gold"
+          ? project.branding.accentColor
+          : style === "dip-white"
+          ? "#ffffff"
+          : project.branding.backgroundColor;
       if (transP < 0.5) {
-        if (prev.kind === "clip") {
-          drawSingleClipSegment(ctx, prev, project, media, w, h, prev.durationSec);
-        } else if (prev.kind === "before-after") {
-          drawBeforeAfterSegment(ctx, prev, project, media, w, h, prev.durationSec);
-        }
-        ctx.fillStyle =
-          style === "dip-gold"
-            ? rgba(project.branding.accentColor, transP * 2)
-            : rgba(project.branding.backgroundColor, transP * 2);
+        drawPrevSegment(ctx, prev, project, media, w, h);
+        ctx.fillStyle = rgba(dipColor, transP * 2);
         ctx.fillRect(0, 0, w, h);
       } else {
         drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
-        const fade = 1 - (transP - 0.5) * 2;
-        ctx.fillStyle =
-          style === "dip-gold"
-            ? rgba(project.branding.accentColor, fade)
-            : rgba(project.branding.backgroundColor, fade);
+        ctx.fillStyle = rgba(dipColor, 1 - (transP - 0.5) * 2);
         ctx.fillRect(0, 0, w, h);
       }
-    } else if (style === "wipe-left") {
-      if (prev.kind === "clip") {
-        drawSingleClipSegment(ctx, prev, project, media, w, h, prev.durationSec);
-      } else if (prev.kind === "before-after") {
-        drawBeforeAfterSegment(ctx, prev, project, media, w, h, prev.durationSec);
-      }
-      const xStart = w * (1 - transP);
+    } else if (style === "wipe-left" || style === "wipe-right") {
+      drawPrevSegment(ctx, prev, project, media, w, h);
+      const xStart = style === "wipe-left" ? w * (1 - transP) : 0;
+      const clipW = style === "wipe-left" ? w - xStart : w * transP;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(xStart, 0, w - xStart, h);
+      ctx.rect(xStart, 0, clipW, h);
       ctx.clip();
       drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
       ctx.restore();
-      // Thin gold wipe line
+      const lineX = style === "wipe-left" ? xStart : clipW;
       ctx.fillStyle = rgba(project.branding.accentColor, 0.85);
-      ctx.fillRect(xStart - 2, 0, 4, h);
-    } else if (style === "zoom-dissolve") {
-      if (prev.kind === "clip") {
-        drawSingleClipSegment(
-          ctx,
-          prev,
-          project,
-          media,
-          w,
-          h,
-          prev.durationSec,
-          1 + transP * 0.08
-        );
-      } else if (prev.kind === "before-after") {
-        drawBeforeAfterSegment(ctx, prev, project, media, w, h, prev.durationSec);
-      }
+      ctx.fillRect(lineX - 2, 0, 4, h);
+    } else if (
+      style === "slide-left" ||
+      style === "slide-right" ||
+      style === "slide-up" ||
+      style === "slide-down"
+    ) {
+      const dxPrev =
+        style === "slide-left" ? -w * transP : style === "slide-right" ? w * transP : 0;
+      const dyPrev =
+        style === "slide-up" ? -h * transP : style === "slide-down" ? h * transP : 0;
+      const dxNew =
+        style === "slide-left"
+          ? w * (1 - transP)
+          : style === "slide-right"
+          ? -w * (1 - transP)
+          : 0;
+      const dyNew =
+        style === "slide-up"
+          ? h * (1 - transP)
+          : style === "slide-down"
+          ? -h * (1 - transP)
+          : 0;
+
+      ctx.save();
+      ctx.translate(dxPrev, dyPrev);
+      drawPrevSegment(ctx, prev, project, media, w, h);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(dxNew, dyNew);
+      drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
+      ctx.restore();
+    } else if (style === "zoom-dissolve" || style === "zoom-out") {
+      const outScale = style === "zoom-dissolve" ? 1 + transP * 0.14 : 1 - transP * 0.1;
+      const inScale = style === "zoom-dissolve" ? 1 + (1 - transP) * 0.14 : 0.88 + transP * 0.12;
+      drawPrevSegment(ctx, prev, project, media, w, h, outScale);
       ctx.save();
       ctx.globalAlpha = transP;
-      drawSingleClipSegment(
-        ctx,
-        active,
-        project,
-        media,
-        w,
-        h,
-        localTime,
-        1 + (1 - transP) * 0.08
-      );
+      drawSingleClipSegment(ctx, active, project, media, w, h, localTime, inScale);
+      ctx.restore();
+    } else if (style === "whip-blur") {
+      const blur = Math.sin(transP * Math.PI) * 14;
+      ctx.save();
+      try {
+        ctx.filter = `${globalFilter === "none" ? "" : `${globalFilter} `}blur(${blur.toFixed(1)}px)`;
+      } catch {
+        // Fallback
+      }
+      ctx.translate(-w * transP, 0);
+      drawPrevSegment(ctx, prev, project, media, w, h);
+      ctx.translate(w, 0);
+      drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
+      ctx.restore();
+    } else if (style === "spin") {
+      const angle = (transP < 0.5 ? transP : transP - 1) * Math.PI * 0.65;
+      const sc = 1 + Math.sin(transP * Math.PI) * 0.22;
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate(angle);
+      ctx.scale(sc, sc);
+      ctx.translate(-w / 2, -h / 2);
+      if (transP < 0.5) drawPrevSegment(ctx, prev, project, media, w, h);
+      else drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
+      ctx.restore();
+    } else if (style === "glitch") {
+      const shift = Math.sin(transP * Math.PI * 6) * w * 0.04;
+      ctx.save();
+      ctx.translate(shift, 0);
+      if (transP < 0.5) drawPrevSegment(ctx, prev, project, media, w, h);
+      else drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
+      ctx.restore();
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      ctx.fillStyle = `rgba(0, 240, 255, ${(Math.sin(transP * Math.PI) * 0.35).toFixed(3)})`;
+      ctx.fillRect(shift, 0, w, h);
+      ctx.fillStyle = `rgba(255, 20, 110, ${(Math.sin(transP * Math.PI) * 0.35).toFixed(3)})`;
+      ctx.fillRect(-shift, 0, w, h);
+      ctx.restore();
+    } else if (style === "light-leak") {
+      if (transP < 0.5) drawPrevSegment(ctx, prev, project, media, w, h);
+      else drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
+      const peak = Math.sin(transP * Math.PI);
+      const lg = ctx.createRadialGradient(w * transP, h * 0.4, 0, w * transP, h * 0.4, Math.max(w, h) * 0.85);
+      lg.addColorStop(0, `rgba(255, 232, 185, ${(peak * 0.92).toFixed(3)})`);
+      lg.addColorStop(0.5, `rgba(255, 160, 95, ${(peak * 0.55).toFixed(3)})`);
+      lg.addColorStop(1, "rgba(255, 120, 60, 0)");
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, 0, w, h);
       ctx.restore();
     } else {
       // Crossfade
-      if (prev.kind === "clip") {
-        drawSingleClipSegment(ctx, prev, project, media, w, h, prev.durationSec);
-      } else if (prev.kind === "before-after") {
-        drawBeforeAfterSegment(ctx, prev, project, media, w, h, prev.durationSec);
-      }
+      drawPrevSegment(ctx, prev, project, media, w, h);
       ctx.save();
       ctx.globalAlpha = transP;
       drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
@@ -1101,14 +1231,39 @@ export function renderReelFrame(
   } else {
     drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
   }
+  ctx.restore(); // end globalFilter
 
-  // Cinematic grade & vignette
-  drawColorGradeAndVignette(ctx, w, h, project.colorGrade, project.branding.accentColor);
+  // Cinematic grade & vignette (weighted by filterIntensity)
+  if (project.colorGrade !== "natural" && (project.filterIntensity ?? 1) > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, project.filterIntensity ?? 1));
+    drawColorGradeAndVignette(ctx, w, h, project.colorGrade, project.branding.accentColor);
+    ctx.restore();
+  }
 
-  // Subtle golden shimmer
+  // Global manual CapCut Adjustments (warmth, highlights, shadows, fade, vignette, grain)
+  drawAdjustmentOverlays(ctx, w, h, project.adjustments, t);
+
+  // Subtle golden shimmer (template toggle)
   if (project.branding.showShimmer) {
     drawLuxuryShimmer(ctx, w, h, t, project.branding.accentColor);
   }
+
+  // Picture-in-Picture / Overlay track
+  for (const ov of project.overlays ?? []) {
+    const ovEl = media.overlays?.get(ov.id);
+    const ovSrc = ovEl ? getSourceDims(ovEl) : null;
+    if (ovSrc) {
+      drawOverlayLayer(ctx, ov, ovSrc, w, h, t);
+    }
+  }
+
+  // Timed Video Effects track
+  for (const fx of project.effects ?? []) {
+    drawVideoEffectLayer(ctx, fx, w, h, t, project.branding.accentColor);
+  }
+
+  ctx.restore(); // end shake
 
   // Editorial frame border
   if (project.branding.showFrameBorder) {
@@ -1141,15 +1296,29 @@ export function renderReelFrame(
     }
   }
 
-  // Logo & typography
+  // Logo & template typography (optional so users can also use purely custom CapCut text layers)
   drawLogo(ctx, media.logo, project, w, h, false);
-  drawTypographyOverlay(ctx, project, w, h, t, timeline.totalDurationSec);
+  if (project.showTemplateText !== false) {
+    drawTypographyOverlay(ctx, project, w, h, t, timeline.totalDurationSec);
+  }
+
+  // Custom Multi-Layer Text & Captions track
+  for (const layer of project.textLayers ?? []) {
+    drawTextLayer(ctx, layer, w, h, t, project.branding.accentColor);
+  }
+
+  // Stickers & Badges track
+  for (const st of project.stickers ?? []) {
+    const img = media.stickers?.get(st.id) ?? null;
+    drawStickerLayer(ctx, st, img, w, h, t, project.branding.accentColor);
+  }
 
   ctx.restore();
 }
 
 /**
- * Computes which video clip (if any) needs to be positioned at what timestamp for a given Reel time.
+ * Computes which video clips and video overlays need to be positioned at what timestamp
+ * for a given timeline time (accounting for trimStart, speed, speed curves & reverse).
  */
 export function getRequiredVideoSeeks(
   project: StudioProject,
@@ -1164,27 +1333,37 @@ export function getRequiredVideoSeeks(
   const prev = segIndex > 0 ? timeline.segments[segIndex - 1] : null;
   const localTime = Math.max(0, t - active.startSec);
 
-  const registerClip = (clipIndex: number, offsetSec: number) => {
+  const registerClip = (clipIndex: number, offsetSec: number, segDur: number) => {
     const clip = project.clips[clipIndex];
     if (!clip || clip.kind !== "video") return;
     const dur = Math.max(0.1, clip.sourceDuration || 10);
-    const raw = (clip.trimStart || 0) + offsetSec;
-    const looped = raw % dur;
+    const target = computeClipSourceVideoTime(clip, offsetSec, segDur);
+    const looped = target % dur;
     seeks.set(clip.id, Math.max(0, Math.min(dur - 0.04, looped)));
   };
 
   if (active.kind === "clip") {
-    registerClip(active.clipIndex, localTime);
+    registerClip(active.clipIndex, localTime, active.durationSec);
   } else if (active.kind === "before-after") {
-    registerClip(active.beforeIndex, localTime);
-    registerClip(active.afterIndex, localTime);
+    registerClip(active.beforeIndex, localTime, active.durationSec);
+    registerClip(active.afterIndex, localTime, active.durationSec);
   }
 
   if (prev && active.transitionInSec > 0 && localTime < active.transitionInSec) {
-    if (prev.kind === "clip") registerClip(prev.clipIndex, prev.durationSec);
+    if (prev.kind === "clip") registerClip(prev.clipIndex, prev.durationSec, prev.durationSec);
     else if (prev.kind === "before-after") {
-      registerClip(prev.beforeIndex, prev.durationSec);
-      registerClip(prev.afterIndex, prev.durationSec);
+      registerClip(prev.beforeIndex, prev.durationSec, prev.durationSec);
+      registerClip(prev.afterIndex, prev.durationSec, prev.durationSec);
+    }
+  }
+
+  // Video overlays (keyed by `overlay:<id>`)
+  for (const ov of project.overlays ?? []) {
+    if (ov.kind !== "video") continue;
+    if (t >= ov.startSec && t <= ov.startSec + ov.durationSec) {
+      const dur = Math.max(0.1, ov.sourceDuration || 10);
+      const raw = (ov.trimStart || 0) + (t - ov.startSec);
+      seeks.set(`overlay:${ov.id}`, Math.max(0, Math.min(dur - 0.04, raw % dur)));
     }
   }
 

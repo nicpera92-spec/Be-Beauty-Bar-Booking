@@ -1,6 +1,13 @@
 import { decodeAudioBlob, estimateBpmFromBuffer } from "./audio";
 import type { LoadedMediaMap } from "./renderer";
-import type { StudioClip, StudioLogo, StudioMusicTrack, StudioProject } from "./types";
+import type {
+  StudioAudioClip,
+  StudioClip,
+  StudioLogo,
+  StudioMusicTrack,
+  StudioOverlay,
+  StudioProject,
+} from "./types";
 
 export function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -100,7 +107,132 @@ export async function loadMediaMapForProject(project: StudioProject): Promise<Lo
     }
   }
 
-  return { clips, logo };
+  const overlays = new Map<string, HTMLImageElement | HTMLVideoElement>();
+  await Promise.all(
+    (project.overlays ?? []).map(async (ov) => {
+      try {
+        if (ov.kind === "video") {
+          const v = await loadVideoElement(ov.objectUrl);
+          await seekVideoElement(v, ov.trimStart || 0);
+          overlays.set(ov.id, v);
+        } else {
+          const img = await loadImageElement(ov.objectUrl);
+          overlays.set(ov.id, img);
+        }
+      } catch {
+        // Skip unreadable overlay
+      }
+    })
+  );
+
+  const stickers = new Map<string, HTMLImageElement>();
+  await Promise.all(
+    (project.stickers ?? []).map(async (st) => {
+      if (st.kind !== "image" || !st.objectUrl) return;
+      try {
+        const img = await loadImageElement(st.objectUrl);
+        stickers.set(st.id, img);
+      } catch {
+        // Skip unreadable sticker image
+      }
+    })
+  );
+
+  return { clips, logo, overlays, stickers };
+}
+
+export async function createOverlayFromFile(
+  file: File,
+  startSec = 0
+): Promise<StudioOverlay> {
+  const isVideo = file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm)$/i.test(file.name);
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    if (isVideo) {
+      const video = await loadVideoElement(objectUrl);
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 4;
+      return {
+        id: `ov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: "video",
+        name: file.name,
+        mimeType: file.type || "video/mp4",
+        blob: file,
+        objectUrl,
+        width: video.videoWidth || 720,
+        height: video.videoHeight || 1280,
+        sourceDuration: dur,
+        trimStart: 0,
+        startSec: Math.max(0, Number(startSec.toFixed(2))),
+        durationSec: Math.min(8, Number(dur.toFixed(2))),
+        x: 0.72,
+        y: 0.28,
+        scale: 0.42,
+        rotation: 0,
+        opacity: 1,
+        mask: "rounded",
+        blendMode: "source-over",
+        animIn: "pop",
+        animOut: "fade-out",
+      };
+    }
+    const img = await loadImageElement(objectUrl);
+    return {
+      id: `ov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: "image",
+      name: file.name,
+      mimeType: file.type || "image/png",
+      blob: file,
+      objectUrl,
+      width: img.naturalWidth || 720,
+      height: img.naturalHeight || 720,
+      sourceDuration: 0,
+      trimStart: 0,
+      startSec: Math.max(0, Number(startSec.toFixed(2))),
+      durationSec: 4,
+      x: 0.72,
+      y: 0.28,
+      scale: 0.42,
+      rotation: 0,
+      opacity: 1,
+      mask: "rounded",
+      blendMode: "source-over",
+      animIn: "pop",
+      animOut: "fade-out",
+    };
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
+  }
+}
+
+export async function createAudioClipFromFile(
+  file: File,
+  kind: StudioAudioClip["kind"] = "music",
+  startSec = 0
+): Promise<StudioAudioClip> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const decoded = await decodeAudioBlob(file);
+    return {
+      id: `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      kind,
+      name: file.name,
+      mimeType: file.type || "audio/mpeg",
+      blob: file,
+      objectUrl,
+      sourceDuration: decoded.duration,
+      startSec: Math.max(0, Number(startSec.toFixed(2))),
+      trimStart: 0,
+      durationSec: Math.max(0.5, Number(Math.min(60, decoded.duration).toFixed(2))),
+      volume: 0.85,
+      speed: 1,
+      fadeInSec: 0.2,
+      fadeOutSec: 0.4,
+    };
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
+  }
 }
 
 export async function createClipFromFile(file: File): Promise<StudioClip> {

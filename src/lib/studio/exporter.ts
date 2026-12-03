@@ -11,9 +11,11 @@ import {
 import { buildMixedAudioBuffer } from "./audio";
 import { loadMediaMapForProject, seekVideoElement } from "./mediaLoader";
 import { getRequiredVideoSeeks, renderReelFrame } from "./renderer";
-import { REEL_FPS, computeTimeline } from "./templates";
+import { computeTimeline, getDimensionsForAspect } from "./templates";
 import type {
+  AspectRatio,
   ExportProgress,
+  ExportQuality,
   ExportResolution,
   ExportResult,
   StudioProject,
@@ -57,9 +59,11 @@ function pickRecorderMime(candidates: string[]): string | null {
 }
 
 export async function detectExportCapabilities(
-  resolution: ExportResolution = "1080x1920"
+  resolution: ExportResolution = "1080p",
+  aspectRatio: AspectRatio = "9:16",
+  fps = 30
 ): Promise<ExportCapabilities> {
-  const [width, height] = resolution === "720x1280" ? [720, 1280] : [1080, 1920];
+  const [width, height] = getDimensionsForAspect(aspectRatio, resolution);
   let webCodecsMp4 = false;
   let webCodecsAac = false;
   let webCodecsOpus = false;
@@ -69,7 +73,7 @@ export async function detectExportCapabilities(
       webCodecsMp4 = await canEncodeVideo("avc", {
         width,
         height,
-        frameRate: REEL_FPS,
+        frameRate: fps,
         quality: new Quality("high"),
       });
     } catch {
@@ -178,11 +182,19 @@ async function waitForFonts(): Promise<void> {
 export async function exportReelVideo(params: {
   project: StudioProject;
   resolution?: ExportResolution;
+  quality?: ExportQuality;
   onProgress?: (progress: ExportProgress) => void;
   signal?: AbortSignal;
 }): Promise<ExportResult> {
-  const { project, resolution = "1080x1920", onProgress, signal } = params;
-  const [width, height] = resolution === "720x1280" ? [720, 1280] : [1080, 1920];
+  const {
+    project,
+    resolution = "1080p",
+    quality = "high",
+    onProgress,
+    signal,
+  } = params;
+  const aspectRatio = project.aspectRatio ?? "9:16";
+  const [width, height] = getDimensionsForAspect(aspectRatio, resolution);
   const timeline = computeTimeline(project);
   const fps = timeline.fps;
   const totalFrames = Math.max(1, Math.round(timeline.totalDurationSec * fps));
@@ -196,7 +208,7 @@ export async function exportReelVideo(params: {
   onProgress?.({
     stage: "preparing",
     percent: 2,
-    message: "Preparing media & luxury fonts…",
+    message: "Preparing media, layers & fonts…",
   });
 
   await waitForFonts();
@@ -205,30 +217,33 @@ export async function exportReelVideo(params: {
   const media = await loadMediaMapForProject(project);
   checkAborted();
 
-  // Pre-mix audio if music or clip audio is configured
+  // Pre-mix audio if music, SFX/voiceover tracks, or clip audio is configured
   let mixedAudio: AudioBuffer | null = null;
   const wantsAudio = Boolean(
-    project.music || (project.keepClipAudio && project.clips.some((c) => c.kind === "video"))
+    project.music ||
+      (project.audioTracks && project.audioTracks.some((t) => !t.muted && t.volume > 0.01)) ||
+      (project.keepClipAudio && project.clips.some((c) => c.kind === "video" && !c.muted))
   );
   if (wantsAudio) {
     onProgress?.({
       stage: "audio",
       percent: 6,
-      message: "Mixing soundtrack & fades…",
+      message: "Mixing audio tracks, SFX & fades…",
     });
     mixedAudio = await buildMixedAudioBuffer(project, timeline).catch(() => null);
     checkAborted();
   }
 
-  const caps = await detectExportCapabilities(resolution);
+  const caps = await detectExportCapabilities(resolution, aspectRatio, fps);
   checkAborted();
 
-  // Prefer WebCodecs + Mediabunny MP4 whenever H.264 is available (frame-accurate 30fps)
   const webCodecsAudioCodec: "aac" | "opus" | null = caps.webCodecsAac
     ? "aac"
     : caps.webCodecsOpus
     ? "opus"
     : null;
+
+  const bitrateScale = quality === "ultra" ? 1.5 : quality === "standard" ? 0.65 : 1;
 
   if (caps.webCodecsMp4) {
     try {
@@ -242,13 +257,13 @@ export async function exportReelVideo(params: {
         width,
         height,
         fps,
+        bitrateScale,
         totalFrames,
         onProgress,
         signal,
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") throw err;
-      // Fall back to MediaRecorder if WebCodecs threw a device-specific error
       if (caps.mediaRecorderMp4 || caps.mediaRecorderWebm) {
         return await exportViaMediaRecorder({
           project,
@@ -295,6 +310,7 @@ async function exportViaWebCodecs(args: {
   width: number;
   height: number;
   fps: number;
+  bitrateScale: number;
   totalFrames: number;
   onProgress?: (progress: ExportProgress) => void;
   signal?: AbortSignal;
@@ -309,6 +325,7 @@ async function exportViaWebCodecs(args: {
     width,
     height,
     fps,
+    bitrateScale,
     totalFrames,
     onProgress,
     signal,
@@ -326,7 +343,8 @@ async function exportViaWebCodecs(args: {
     target,
   });
 
-  const bitrate = width >= 1080 ? 8_500_000 : 4_800_000;
+  const baseBitrate = Math.max(width, height) >= 1350 ? 9_000_000 : 5_000_000;
+  const bitrate = Math.round(baseBitrate * bitrateScale * (fps >= 50 ? 1.35 : 1));
   const videoSource = new CanvasSource(canvas, {
     codec: "avc",
     quality: new Quality({ bitrate }),
@@ -363,7 +381,9 @@ async function exportViaWebCodecs(args: {
       if (seeks.size > 0) {
         await Promise.all(
           Array.from(seeks.entries()).map(async ([clipId, sec]) => {
-            const el = media.clips.get(clipId);
+            const el = clipId.startsWith("overlay:")
+              ? media.overlays?.get(clipId.slice(8))
+              : media.clips.get(clipId);
             if (el instanceof HTMLVideoElement) {
               await seekVideoElement(el, sec);
             }
@@ -540,7 +560,9 @@ async function exportViaMediaRecorder(args: {
 
         const seeks = getRequiredVideoSeeks(project, timeline, elapsedSec);
         for (const [clipId, sec] of seeks.entries()) {
-          const el = media.clips.get(clipId);
+          const el = clipId.startsWith("overlay:")
+            ? media.overlays?.get(clipId.slice(8))
+            : media.clips.get(clipId);
           if (el instanceof HTMLVideoElement) {
             if (Math.abs(el.currentTime - sec) > 0.18) {
               try {

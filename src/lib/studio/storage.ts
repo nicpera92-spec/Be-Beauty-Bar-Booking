@@ -22,13 +22,22 @@ export type SavedProjectSummary = {
 };
 
 type StoredClip = Omit<StudioProject["clips"][number], "objectUrl">;
+type StoredOverlay = Omit<NonNullable<StudioProject["overlays"]>[number], "objectUrl">;
+type StoredSticker = Omit<NonNullable<StudioProject["stickers"]>[number], "objectUrl">;
+type StoredAudioClip = Omit<NonNullable<StudioProject["audioTracks"]>[number], "objectUrl">;
 type StoredMusic = Omit<StudioMusicTrack, "objectUrl">;
 type StoredLogo = Omit<StudioLogo, "objectUrl">;
 
-type StoredProjectRecord = Omit<StudioProject, "clips" | "music" | "logo"> & {
+type StoredProjectRecord = Omit<
+  StudioProject,
+  "clips" | "music" | "logo" | "overlays" | "stickers" | "audioTracks"
+> & {
   clips: StoredClip[];
   music: StoredMusic | null;
   logo: StoredLogo | null;
+  overlays?: StoredOverlay[];
+  stickers?: StoredSticker[];
+  audioTracks?: StoredAudioClip[];
 };
 
 export type StoredBrandKit = {
@@ -82,6 +91,9 @@ function stripUrls(project: StudioProject): StoredProjectRecord {
     ...project,
     updatedAt: Date.now(),
     clips: project.clips.map(({ objectUrl: _u, ...rest }) => rest),
+    overlays: (project.overlays ?? []).map(({ objectUrl: _u, ...rest }) => rest),
+    stickers: (project.stickers ?? []).map(({ objectUrl: _u, ...rest }) => rest),
+    audioTracks: (project.audioTracks ?? []).map(({ objectUrl: _u, ...rest }) => rest),
     music: project.music
       ? (() => {
           const { objectUrl: _u, ...rest } = project.music;
@@ -103,6 +115,18 @@ function hydrateUrls(record: StoredProjectRecord): StudioProject {
     clips: record.clips.map((clip) => ({
       ...clip,
       objectUrl: URL.createObjectURL(clip.blob),
+    })),
+    overlays: (record.overlays ?? []).map((ov) => ({
+      ...ov,
+      objectUrl: URL.createObjectURL(ov.blob),
+    })),
+    stickers: (record.stickers ?? []).map((st) => ({
+      ...st,
+      objectUrl: st.blob ? URL.createObjectURL(st.blob) : undefined,
+    })),
+    audioTracks: (record.audioTracks ?? []).map((aud) => ({
+      ...aud,
+      objectUrl: URL.createObjectURL(aud.blob),
     })),
     music: record.music
       ? { ...record.music, objectUrl: URL.createObjectURL(record.music.blob) }

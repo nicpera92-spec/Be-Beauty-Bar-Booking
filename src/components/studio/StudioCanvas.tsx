@@ -1,0 +1,575 @@
+"use client";
+
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { loadImageElement, loadVideoElement } from "@/lib/studio/mediaLoader";
+import {
+  enableVideoFrameCache,
+  getRequiredVideoSeeks,
+  renderReelFrame,
+  type LoadedMediaMap,
+} from "@/lib/studio/renderer";
+import { computeTimeline, getPreviewDimensionsForAspect } from "@/lib/studio/templates";
+import type { SelectionTarget, StudioProject } from "@/lib/studio/types";
+
+export interface StudioCanvasHandle {
+  captureCurrentFrameBlob: () => Promise<Blob | null>;
+}
+
+interface StudioCanvasProps {
+  project: StudioProject;
+  currentTime: number;
+  isPlaying: boolean;
+  isMuted: boolean;
+  selection: SelectionTarget;
+  onTimeChange: (sec: number) => void;
+  onPlayingChange: (playing: boolean) => void;
+  onMoveLayer?: (target: SelectionTarget, x: number, y: number) => void;
+}
+
+export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(function StudioCanvas(
+  {
+    project,
+    currentTime,
+    isPlaying,
+    isMuted,
+    selection,
+    onTimeChange,
+    onPlayingChange,
+    onMoveLayer,
+  },
+  ref
+) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mediaRef = useRef<LoadedMediaMap>({
+    clips: new Map(),
+    logo: null,
+    overlays: new Map(),
+    stickers: new Map(),
+  });
+  const musicAudioRef = useRef<HTMLAudioElement | null>(null);
+  const extraAudiosRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const rafRef = useRef<number | null>(null);
+  const lastWallRef = useRef<number>(0);
+  const currentTimeRef = useRef<number>(currentTime);
+  const isPlayingRef = useRef<boolean>(isPlaying);
+  const isMutedRef = useRef<boolean>(isMuted);
+  const seekWatchRef = useRef<WeakSet<HTMLVideoElement>>(new WeakSet());
+  const drawAtRef = useRef<(t: number) => void>(() => {});
+  const dragStateRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    moved: boolean;
+    startClientX: number;
+    startClientY: number;
+  } | null>(null);
+
+  const [mediaVersion, setMediaVersion] = useState(0);
+  const [snapGuides, setSnapGuides] = useState<{ cx: boolean; cy: boolean }>({ cx: false, cy: false });
+
+  currentTimeRef.current = currentTime;
+  isPlayingRef.current = isPlaying;
+  isMutedRef.current = isMuted;
+
+  const timeline = useMemo(() => computeTimeline(project), [project]);
+  const [canvasW, canvasH] = useMemo(
+    () => getPreviewDimensionsForAspect(project.aspectRatio ?? "9:16"),
+    [project.aspectRatio]
+  );
+
+  const projectRef = useRef(project);
+  const timelineRef = useRef(timeline);
+  projectRef.current = project;
+  timelineRef.current = timeline;
+
+  useImperativeHandle(ref, () => ({
+    captureCurrentFrameBlob: () =>
+      new Promise<Blob | null>((resolve) => {
+        const canvas = canvasRef.current;
+        if (!canvas) {
+          resolve(null);
+          return;
+        }
+        canvas.toBlob((blob) => resolve(blob), "image/png");
+      }),
+  }));
+
+  // Sync loaded visual media (clips, logo, overlays, image stickers)
+  const clipSig = useMemo(
+    () => project.clips.map((c) => `${c.id}:${c.objectUrl}:${c.kind}`).join("|"),
+    [project.clips]
+  );
+  const overlaySig = useMemo(
+    () => (project.overlays ?? []).map((o) => `${o.id}:${o.objectUrl}:${o.kind}`).join("|"),
+    [project.overlays]
+  );
+  const stickerSig = useMemo(
+    () =>
+      (project.stickers ?? [])
+        .filter((s) => s.kind === "image" && s.objectUrl)
+        .map((s) => `${s.id}:${s.objectUrl}`)
+        .join("|"),
+    [project.stickers]
+  );
+  const logoUrl = project.logo?.objectUrl ?? "";
+
+  useEffect(() => {
+    let cancelled = false;
+    const prevClips = mediaRef.current.clips;
+    const prevOverlays = mediaRef.current.overlays ?? new Map();
+    const prevStickers = mediaRef.current.stickers ?? new Map();
+    mediaRef.current.overlays = prevOverlays;
+    mediaRef.current.stickers = prevStickers;
+
+    const activeClipIds = new Set(project.clips.map((c) => c.id));
+    for (const key of Array.from(prevClips.keys())) {
+      if (!activeClipIds.has(key)) {
+        const el = prevClips.get(key);
+        if (el instanceof HTMLVideoElement) {
+          el.pause();
+          el.removeAttribute("src");
+          el.load();
+        }
+        prevClips.delete(key);
+      }
+    }
+
+    const activeOvIds = new Set((project.overlays ?? []).map((o) => o.id));
+    for (const key of Array.from(prevOverlays.keys())) {
+      if (!activeOvIds.has(key)) {
+        const el = prevOverlays.get(key);
+        if (el instanceof HTMLVideoElement) {
+          el.pause();
+          el.removeAttribute("src");
+          el.load();
+        }
+        prevOverlays.delete(key);
+      }
+    }
+
+    const activeStIds = new Set((project.stickers ?? []).map((s) => s.id));
+    for (const key of Array.from(prevStickers.keys())) {
+      if (!activeStIds.has(key)) prevStickers.delete(key);
+    }
+
+    const loadAll = async () => {
+      await Promise.all([
+        ...project.clips.map(async (clip) => {
+          const existing = prevClips.get(clip.id);
+          if (existing && existing.src === clip.objectUrl) return;
+          try {
+            if (clip.kind === "video") {
+              const v = await loadVideoElement(clip.objectUrl);
+              enableVideoFrameCache(v);
+              if (!cancelled) prevClips.set(clip.id, v);
+            } else {
+              const img = await loadImageElement(clip.objectUrl);
+              if (!cancelled) prevClips.set(clip.id, img);
+            }
+          } catch {
+            // Skip unreadable clip
+          }
+        }),
+        ...(project.overlays ?? []).map(async (ov) => {
+          const existing = prevOverlays.get(ov.id);
+          if (existing && existing.src === ov.objectUrl) return;
+          try {
+            if (ov.kind === "video") {
+              const v = await loadVideoElement(ov.objectUrl);
+              enableVideoFrameCache(v);
+              if (!cancelled) prevOverlays.set(ov.id, v);
+            } else {
+              const img = await loadImageElement(ov.objectUrl);
+              if (!cancelled) prevOverlays.set(ov.id, img);
+            }
+          } catch {
+            // Skip unreadable overlay
+          }
+        }),
+        ...(project.stickers ?? []).map(async (st) => {
+          if (st.kind !== "image" || !st.objectUrl) return;
+          const existing = prevStickers.get(st.id);
+          if (existing && existing.src === st.objectUrl) return;
+          try {
+            const img = await loadImageElement(st.objectUrl);
+            if (!cancelled) prevStickers.set(st.id, img);
+          } catch {
+            // Skip unreadable sticker
+          }
+        }),
+      ]);
+
+      if (logoUrl) {
+        try {
+          const img = await loadImageElement(logoUrl);
+          if (!cancelled) mediaRef.current.logo = img;
+        } catch {
+          if (!cancelled) mediaRef.current.logo = null;
+        }
+      } else {
+        mediaRef.current.logo = null;
+      }
+
+      if (!cancelled) setMediaVersion((v) => v + 1);
+    };
+
+    void loadAll();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clipSig, overlaySig, stickerSig, logoUrl]);
+
+  // Primary music element
+  const musicUrl = project.music?.objectUrl ?? "";
+  useEffect(() => {
+    if (!musicUrl) {
+      if (musicAudioRef.current) {
+        musicAudioRef.current.pause();
+        musicAudioRef.current = null;
+      }
+      return;
+    }
+    const audio = new Audio(musicUrl);
+    audio.preload = "auto";
+    audio.loop = true;
+    musicAudioRef.current = audio;
+    return () => {
+      audio.pause();
+      audio.src = "";
+    };
+  }, [musicUrl]);
+
+  // Multi-track extra audio elements (SFX, voiceovers, extra music, extracted audio)
+  const audioTracksSig = useMemo(
+    () => (project.audioTracks ?? []).map((a) => `${a.id}:${a.objectUrl}`).join("|"),
+    [project.audioTracks]
+  );
+
+  useEffect(() => {
+    const map = extraAudiosRef.current;
+    const activeIds = new Set((project.audioTracks ?? []).map((a) => a.id));
+    for (const [id, el] of Array.from(map.entries())) {
+      if (!activeIds.has(id)) {
+        el.pause();
+        el.src = "";
+        map.delete(id);
+      }
+    }
+    for (const track of project.audioTracks ?? []) {
+      const existing = map.get(track.id);
+      if (!existing || existing.src !== track.objectUrl) {
+        const audio = new Audio(track.objectUrl);
+        audio.preload = "auto";
+        map.set(track.id, audio);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioTracksSig]);
+
+  // Cleanup all audio elements on unmount
+  useEffect(() => {
+    const map = extraAudiosRef.current;
+    return () => {
+      for (const el of map.values()) {
+        el.pause();
+        el.src = "";
+      }
+      map.clear();
+    };
+  }, []);
+
+  // Sync volumes live
+  useEffect(() => {
+    if (musicAudioRef.current && project.music) {
+      musicAudioRef.current.volume = isMuted
+        ? 0
+        : Math.max(0, Math.min(1, project.music.volume));
+    }
+  }, [isMuted, project.music]);
+
+  const syncExtraAudioAt = useCallback((tSec: number, playing: boolean) => {
+    const tracks = projectRef.current.audioTracks ?? [];
+    const muted = isMutedRef.current;
+    for (const track of tracks) {
+      const el = extraAudiosRef.current.get(track.id);
+      if (!el) continue;
+      const inRange = tSec >= track.startSec && tSec < track.startSec + track.durationSec;
+      if (!playing || !inRange || track.muted || muted) {
+        if (!el.paused) el.pause();
+        continue;
+      }
+      const spd = Math.max(0.5, Math.min(2, track.speed || 1));
+      const target = (track.trimStart || 0) + (tSec - track.startSec) * spd;
+      el.volume = Math.max(0, Math.min(1, track.volume ?? 1));
+      if (Math.abs(el.playbackRate - spd) > 0.02) el.playbackRate = spd;
+      if (Math.abs(el.currentTime - target) > 0.25) {
+        try {
+          el.currentTime = Math.max(0, Math.min(Math.max(0, (el.duration || 60) - 0.05), target));
+        } catch {
+          // Ignore seek race
+        }
+      }
+      if (el.paused) void el.play().catch(() => {});
+    }
+  }, []);
+
+  const drawAt = useCallback((tSec: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) return;
+
+    const proj = projectRef.current;
+    const tl = timelineRef.current;
+    const seeks = getRequiredVideoSeeks(proj, tl, tSec);
+    const playing = isPlayingRef.current;
+
+    const syncVideoEl = (
+      el: HTMLVideoElement,
+      desiredSec: number | undefined,
+      clipSpeed = 1,
+      reversed = false,
+      curve?: string
+    ) => {
+      if (desiredSec === undefined) {
+        if (!el.paused) el.pause();
+        return;
+      }
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 60;
+      const clamped = Math.max(0, Math.min(Math.max(0, dur - 0.05), desiredSec));
+      const drift = Math.abs(el.currentTime - clamped);
+      const canPlayNatively = playing && !reversed && (!curve || curve === "normal");
+
+      try {
+        if (canPlayNatively) {
+          const rate = Math.max(0.25, Math.min(4, clipSpeed));
+          if (Math.abs(el.playbackRate - rate) > 0.05) el.playbackRate = rate;
+          if (drift > 0.42) el.currentTime = clamped;
+          if (el.paused && !el.seeking) void el.play().catch(() => {});
+        } else {
+          if (!el.paused) el.pause();
+          if (drift > (playing ? 0.06 : 0.04)) el.currentTime = clamped;
+        }
+      } catch {
+        // Ignore seek race
+      }
+      if (el.seeking && !seekWatchRef.current.has(el)) {
+        seekWatchRef.current.add(el);
+        el.addEventListener(
+          "seeked",
+          () => {
+            seekWatchRef.current.delete(el);
+            if (!isPlayingRef.current) drawAtRef.current(currentTimeRef.current);
+          },
+          { once: true }
+        );
+      }
+    };
+
+    for (const [clipId, el] of mediaRef.current.clips.entries()) {
+      if (!(el instanceof HTMLVideoElement)) continue;
+      const clipMeta = proj.clips.find((c) => c.id === clipId);
+      syncVideoEl(
+        el,
+        seeks.get(clipId),
+        clipMeta?.speed ?? 1,
+        Boolean(clipMeta?.reversed),
+        clipMeta?.speedCurve
+      );
+    }
+
+    for (const [ovId, el] of (mediaRef.current.overlays ?? new Map()).entries()) {
+      if (!(el instanceof HTMLVideoElement)) continue;
+      syncVideoEl(el, seeks.get(`overlay:${ovId}`), 1, false, "normal");
+    }
+
+    renderReelFrame(ctx, proj, tl, mediaRef.current, tSec);
+  }, []);
+
+  drawAtRef.current = drawAt;
+
+  // Redraw when project, timeline, time, aspect ratio, or media updates
+  useEffect(() => {
+    drawAt(currentTime);
+  }, [project, timeline, currentTime, canvasW, canvasH, mediaVersion, drawAt]);
+
+  // Redraw once fonts finish loading
+  useEffect(() => {
+    if (typeof document !== "undefined" && "fonts" in document) {
+      document.fonts.ready.then(() => {
+        drawAtRef.current(currentTimeRef.current);
+      });
+    }
+  }, []);
+
+  // Playback loop
+  useEffect(() => {
+    if (!isPlaying) {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      musicAudioRef.current?.pause();
+      syncExtraAudioAt(currentTimeRef.current, false);
+      for (const el of mediaRef.current.clips.values()) {
+        if (el instanceof HTMLVideoElement && !el.paused) el.pause();
+      }
+      for (const el of (mediaRef.current.overlays ?? new Map()).values()) {
+        if (el instanceof HTMLVideoElement && !el.paused) el.pause();
+      }
+      return;
+    }
+
+    lastWallRef.current = performance.now();
+
+    if (musicAudioRef.current && projectRef.current.music) {
+      const m = projectRef.current.music;
+      const mDur = Math.max(0.5, m.duration || 30);
+      try {
+        musicAudioRef.current.currentTime = (m.startOffset + currentTimeRef.current) % mDur;
+        musicAudioRef.current.volume = isMutedRef.current ? 0 : Math.min(1, m.volume);
+        void musicAudioRef.current.play().catch(() => {});
+      } catch {
+        // Autoplay restriction
+      }
+    }
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - lastWallRef.current) / 1000);
+      lastWallRef.current = now;
+
+      const dur = timelineRef.current.totalDurationSec;
+      let nextTime = currentTimeRef.current + dt;
+      if (nextTime >= dur) {
+        nextTime = 0;
+        if (musicAudioRef.current && projectRef.current.music) {
+          try {
+            musicAudioRef.current.currentTime = projectRef.current.music.startOffset;
+          } catch {
+            // Ignore
+          }
+        }
+      }
+      currentTimeRef.current = nextTime;
+      onTimeChange(nextTime);
+      syncExtraAudioAt(nextTime, true);
+      drawAt(nextTime);
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      musicAudioRef.current?.pause();
+      syncExtraAudioAt(currentTimeRef.current, false);
+    };
+  }, [isPlaying, drawAt, onTimeChange, syncExtraAudioAt]);
+
+  // Direct on-canvas drag for Text / Sticker / Overlay layers
+  const isDraggableSelection =
+    selection.kind === "text" || selection.kind === "sticker" || selection.kind === "overlay";
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!canvasRef.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStateRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      moved: false,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const st = dragStateRef.current;
+    if (!st?.active || !isDraggableSelection || !onMoveLayer || !canvasRef.current) return;
+    const dist = Math.hypot(e.clientX - st.startClientX, e.clientY - st.startClientY);
+    if (dist > 4) st.moved = true;
+    if (!st.moved) return;
+
+    const rect = canvasRef.current.getBoundingClientRect();
+    let nx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+    let ny = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / rect.height));
+    const snapX = Math.abs(nx - 0.5) < 0.025;
+    const snapY = Math.abs(ny - 0.5) < 0.025;
+    if (snapX) nx = 0.5;
+    if (snapY) ny = 0.5;
+    setSnapGuides({ cx: snapX, cy: snapY });
+    onMoveLayer(selection, Number(nx.toFixed(3)), Number(ny.toFixed(3)));
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const st = dragStateRef.current;
+    if (st && e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const wasTap = st && !st.moved;
+    dragStateRef.current = null;
+    setSnapGuides({ cx: false, cy: false });
+    if (wasTap) {
+      onPlayingChange(!isPlaying);
+    }
+  };
+
+  return (
+    <div className="relative flex h-full w-full items-center justify-center overflow-hidden p-1.5 sm:p-3">
+      <div
+        className="relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[#06070a] shadow-[0_14px_45px_rgba(0,0,0,0.65)]"
+        style={{
+          aspectRatio: `${canvasW} / ${canvasH}`,
+          maxHeight: "100%",
+          maxWidth: "100%",
+          height: canvasH >= canvasW ? "100%" : "auto",
+          width: canvasW > canvasH ? "100%" : "auto",
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          width={canvasW}
+          height={canvasH}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          className={`block h-full w-full touch-none ${
+            isDraggableSelection ? "cursor-move" : "cursor-pointer"
+          }`}
+        />
+
+        {/* Center snap guides while dragging text/sticker/overlay */}
+        {snapGuides.cx && (
+          <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#e6c88a]/85" />
+        )}
+        {snapGuides.cy && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-[#e6c88a]/85" />
+        )}
+
+        {/* Drag hint when a layer is selected */}
+        {isDraggableSelection && (
+          <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-medium text-[#e6c88a] backdrop-blur-sm border border-[#e6c88a]/30 whitespace-nowrap">
+            Drag on video to reposition
+          </div>
+        )}
+
+        {/* Subtle center play badge when paused and empty/idle */}
+        {!isPlaying && !isDraggableSelection && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-md shadow-lg">
+              <svg className="h-5 w-5 translate-x-0.5" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M8 5.14v14l11-7-11-7z" />
+              </svg>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});

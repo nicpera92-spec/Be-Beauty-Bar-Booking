@@ -108,6 +108,21 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
   const pathname = usePathname();
   const navItems = getAdminNavItems(staffRole);
 
+  const prepareStudioHandoff = () => {
+    try {
+      const token = sessionStorage.getItem("admin-token");
+      const role = sessionStorage.getItem("admin-role");
+      if (token) {
+        localStorage.setItem(
+          "admin-studio-handoff",
+          JSON.stringify({ token, role: role || "master", ts: Date.now() })
+        );
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   return (
     <header className="mb-6 rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5 sm:py-4 border-b border-slate-100">
@@ -172,6 +187,7 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
               <Link
                 key={item.href + item.label}
                 href={item.href}
+                onClick={item.href === "/admin/studio" ? prepareStudioHandoff : undefined}
                 className={`min-w-0 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-md transition touch-manipulation ${
                   active ? "bg-navy text-white" : "text-charcoal hover:bg-slate-50"
                 }`}
@@ -198,6 +214,7 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
               <Link
                 key={item.href + item.label}
                 href={item.href}
+                onClick={item.href === "/admin/studio" ? prepareStudioHandoff : undefined}
                 className={`group inline-flex items-center gap-2 min-h-[44px] py-2.5 -mb-px border-b-2 text-sm font-medium transition-colors touch-manipulation ${
                   active
                     ? "border-navy text-navy"

@@ -1,0 +1,523 @@
+"use client";
+
+import { useMemo, useRef } from "react";
+import { computeTimeline } from "@/lib/studio/templates";
+import type { SelectionTarget, StudioProject } from "@/lib/studio/types";
+
+interface StudioTimelineProps {
+  project: StudioProject;
+  currentTime: number;
+  selection: SelectionTarget;
+  zoomPxPerSec: number;
+  onZoomChange: (px: number) => void;
+  onSeek: (sec: number) => void;
+  onSelect: (target: SelectionTarget) => void;
+  onSelectTransitionForClip: (clipId: string) => void;
+  onAddMediaClick: () => void;
+}
+
+const LEFT_GUTTER = 62;
+
+function fmtTick(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function StudioTimeline({
+  project,
+  currentTime,
+  selection,
+  zoomPxPerSec,
+  onZoomChange,
+  onSeek,
+  onSelect,
+  onSelectTransitionForClip,
+  onAddMediaClick,
+}: StudioTimelineProps) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const trackAreaRef = useRef<HTMLDivElement | null>(null);
+  const scrubbingRef = useRef(false);
+
+  const timeline = useMemo(() => computeTimeline(project), [project]);
+  const totalSec = Math.max(5, timeline.totalDurationSec);
+  const trackWidth = Math.max(320, Math.ceil((totalSec + 2) * zoomPxPerSec));
+
+  const timeFromClientX = (clientX: number): number => {
+    const el = trackAreaRef.current;
+    if (!el) return currentTime;
+    const rect = el.getBoundingClientRect();
+    const x = clientX - rect.left;
+    return Math.max(0, Math.min(timeline.totalDurationSec, x / zoomPxPerSec));
+  };
+
+  const handleRulerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    scrubbingRef.current = true;
+    onSeek(timeFromClientX(e.clientX));
+  };
+
+  const handleRulerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!scrubbingRef.current) return;
+    onSeek(timeFromClientX(e.clientX));
+  };
+
+  const handleRulerPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    scrubbingRef.current = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const tickStep = zoomPxPerSec < 36 ? 2 : 1;
+  const ticks: number[] = [];
+  for (let s = 0; s <= Math.ceil(totalSec); s += tickStep) ticks.push(s);
+
+  const beatMarks: number[] = [];
+  if (project.music?.detectedBpm && project.music.detectedBpm >= 60) {
+    const step = 60 / project.music.detectedBpm;
+    for (let t = step; t < totalSec; t += step) beatMarks.push(t);
+  }
+
+  const overlays = project.overlays ?? [];
+  const textLayers = project.textLayers ?? [];
+  const stickers = project.stickers ?? [];
+  const effects = project.effects ?? [];
+  const audioTracks = project.audioTracks ?? [];
+
+  const playheadX = Math.max(0, Math.min(totalSec, currentTime)) * zoomPxPerSec;
+
+  return (
+    <div className="flex h-full flex-col bg-[#0d0f15] border-t border-white/10">
+      {/* Slim Timeline Utility Header */}
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#11141c] px-2.5 py-1 text-[11px] text-slate-300 shrink-0">
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-white">{currentTime.toFixed(1)}s</span>
+          <span className="text-slate-500">/ {timeline.totalDurationSec.toFixed(1)}s</span>
+          <span className="hidden sm:inline rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
+            {project.clips.length} clip{project.clips.length === 1 ? "" : "s"}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onZoomChange(Math.max(24, zoomPxPerSec - 12))}
+            className="flex h-6 w-6 items-center justify-center rounded bg-white/5 text-slate-300 hover:bg-white/10"
+            title="Zoom out timeline"
+            aria-label="Zoom out timeline"
+          >
+            −
+          </button>
+          <span className="w-9 text-center text-[10px] text-slate-400">
+            {Math.round((zoomPxPerSec / 56) * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => onZoomChange(Math.min(130, zoomPxPerSec + 12))}
+            className="flex h-6 w-6 items-center justify-center rounded bg-white/5 text-slate-300 hover:bg-white/10"
+            title="Zoom in timeline"
+            aria-label="Zoom in timeline"
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Multi-Track Body */}
+      <div ref={scrollRef} className="relative flex-1 overflow-auto">
+        <div className="relative min-h-full" style={{ width: LEFT_GUTTER + trackWidth + 80 }}>
+          {/* Ruler Row */}
+          <div className="sticky top-0 z-20 flex h-6 border-b border-white/10 bg-[#131722]">
+            <div
+              className="sticky left-0 z-30 flex items-center justify-center border-r border-white/10 bg-[#131722] text-[9px] uppercase tracking-wider text-slate-500 shrink-0"
+              style={{ width: LEFT_GUTTER }}
+            >
+              Time
+            </div>
+            <div
+              ref={trackAreaRef}
+              onPointerDown={handleRulerPointerDown}
+              onPointerMove={handleRulerPointerMove}
+              onPointerUp={handleRulerPointerUp}
+              onPointerCancel={handleRulerPointerUp}
+              className="relative flex-1 cursor-ew-resize touch-none select-none"
+            >
+              {ticks.map((sec) => (
+                <div
+                  key={sec}
+                  className="pointer-events-none absolute top-0 bottom-0 border-l border-white/15 pl-1 text-[9px] font-mono text-slate-400 leading-6"
+                  style={{ left: sec * zoomPxPerSec }}
+                >
+                  {fmtTick(sec)}
+                </div>
+              ))}
+              {beatMarks.map((bt, idx) => (
+                <div
+                  key={idx}
+                  className="pointer-events-none absolute bottom-0.5 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#e6c88a]/80"
+                  style={{ left: bt * zoomPxPerSec }}
+                  title="Detected music beat"
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Track Rows Container */}
+          <div className="relative divide-y divide-white/5">
+            {/* Playhead line spanning all tracks */}
+            <div
+              className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-[#e6c88a] shadow-[0_0_8px_rgba(230,200,138,0.8)]"
+              style={{ left: LEFT_GUTTER + playheadX }}
+            >
+              <div className="absolute -top-6 -left-[6px] h-3.5 w-3.5 rounded-sm bg-[#e6c88a] shadow" />
+            </div>
+
+            {/* 1. MAIN VIDEO / PHOTO TRACK */}
+            <div className="flex min-h-[54px] items-center">
+              <div
+                className="sticky left-0 z-20 flex h-[54px] flex-col items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-slate-400 shrink-0"
+                style={{ width: LEFT_GUTTER }}
+              >
+                <span>Main</span>
+                <span className="text-[8px] text-slate-500">Video</span>
+              </div>
+              <div className="relative h-[54px] flex-1">
+                {project.clips.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={onAddMediaClick}
+                    className="absolute left-2 top-2 bottom-2 flex items-center gap-1.5 rounded-lg border border-dashed border-[#e6c88a]/50 bg-[#e6c88a]/10 px-3 text-xs font-medium text-[#e6c88a] hover:bg-[#e6c88a]/20"
+                  >
+                    + Add Photos or Videos
+                  </button>
+                ) : (
+                  <>
+                    {timeline.segments.map((seg, segIdx) => {
+                      const left = seg.startSec * zoomPxPerSec;
+                      const width = Math.max(24, seg.durationSec * zoomPxPerSec);
+
+                      if (seg.kind === "outro") {
+                        return (
+                          <div
+                            key={`outro-${segIdx}`}
+                            className="absolute top-1.5 bottom-1.5 flex items-center justify-center rounded-lg border border-[#e6c88a]/35 bg-[#e6c88a]/15 px-1.5 text-[10px] font-medium text-[#e6c88a] overflow-hidden"
+                            style={{ left, width: Math.max(24, width - 2) }}
+                          >
+                            <span className="truncate">Outro</span>
+                          </div>
+                        );
+                      }
+
+                      if (seg.kind === "before-after") {
+                        const cBefore = project.clips[seg.beforeIndex];
+                        const isSel =
+                          selection.kind === "clip" &&
+                          (selection.id === cBefore?.id ||
+                            selection.id === project.clips[seg.afterIndex]?.id);
+                        return (
+                          <button
+                            key={`ba-${segIdx}`}
+                            type="button"
+                            onClick={() =>
+                              cBefore && onSelect({ kind: "clip", id: cBefore.id })
+                            }
+                            className={`absolute top-1.5 bottom-1.5 flex flex-col justify-center rounded-lg border px-2 text-left overflow-hidden transition ${
+                              isSel
+                                ? "border-[#e6c88a] bg-[#2a2417] ring-1 ring-[#e6c88a]"
+                                : "border-amber-400/40 bg-amber-950/50 hover:border-amber-300/70"
+                            }`}
+                            style={{ left, width: Math.max(28, width - 2) }}
+                          >
+                            <span className="truncate text-[10px] font-semibold text-amber-200">
+                              Before &amp; After
+                            </span>
+                            <span className="text-[9px] text-amber-200/70">
+                              {seg.durationSec.toFixed(1)}s
+                            </span>
+                          </button>
+                        );
+                      }
+
+                      const clip = project.clips[seg.clipIndex];
+                      if (!clip) return null;
+                      const isSel = selection.kind === "clip" && selection.id === clip.id;
+
+                      return (
+                        <div key={clip.id}>
+                          <button
+                            type="button"
+                            onClick={() => onSelect({ kind: "clip", id: clip.id })}
+                            className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 rounded-lg border px-1.5 text-left overflow-hidden transition ${
+                              isSel
+                                ? "border-[#e6c88a] bg-[#232b3d] ring-1 ring-[#e6c88a]"
+                                : "border-sky-400/35 bg-[#162033] hover:border-sky-300/60"
+                            }`}
+                            style={{ left, width: Math.max(28, width - 2) }}
+                          >
+                            {clip.kind === "image" && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={clip.objectUrl}
+                                alt=""
+                                className="h-7 w-5 shrink-0 rounded object-cover opacity-90"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[10px] font-medium text-white">
+                                {clip.name}
+                              </div>
+                              <div className="flex items-center gap-1 text-[9px] text-slate-300/80">
+                                <span>{seg.durationSec.toFixed(1)}s</span>
+                                {(clip.speed ?? 1) !== 1 && (
+                                  <span className="rounded bg-[#e6c88a]/25 px-1 text-[#e6c88a]">
+                                    {clip.speed}×
+                                  </span>
+                                )}
+                                {clip.reversed && (
+                                  <span className="rounded bg-purple-500/30 px-1 text-purple-200">
+                                    REV
+                                  </span>
+                                )}
+                                {(clip.keyframes?.length ?? 0) > 0 && (
+                                  <span className="text-[#e6c88a]">◆</span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+
+                          {/* Per-cut transition button between adjacent clips */}
+                          {segIdx > 0 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectTransitionForClip(clip.id);
+                              }}
+                              title="Edit transition"
+                              aria-label={`Transition before ${clip.name}`}
+                              className="absolute top-1/2 z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md border border-white/30 bg-[#121622] text-[9px] font-bold text-[#e6c88a] shadow hover:scale-110 hover:border-[#e6c88a]"
+                              style={{ left }}
+                            >
+                              ✦
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {/* Quick + add media button at end of track */}
+                    <button
+                      type="button"
+                      onClick={onAddMediaClick}
+                      className="absolute top-2 bottom-2 flex w-9 items-center justify-center rounded-lg border border-dashed border-white/25 bg-white/5 text-sm font-semibold text-white/80 hover:border-[#e6c88a] hover:text-[#e6c88a]"
+                      style={{ left: timeline.totalDurationSec * zoomPxPerSec + 6 }}
+                      title="Add photo or video"
+                      aria-label="Add photo or video"
+                    >
+                      +
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* 2. OVERLAY / PIP TRACK */}
+            {overlays.length > 0 && (
+              <div className="flex h-9 items-center">
+                <div
+                  className="sticky left-0 z-20 flex h-9 items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-cyan-300/90 shrink-0"
+                  style={{ width: LEFT_GUTTER }}
+                >
+                  Overlay
+                </div>
+                <div className="relative h-9 flex-1">
+                  {overlays.map((ov) => {
+                    const isSel = selection.kind === "overlay" && selection.id === ov.id;
+                    return (
+                      <button
+                        key={ov.id}
+                        type="button"
+                        onClick={() => onSelect({ kind: "overlay", id: ov.id })}
+                        className={`absolute top-1 bottom-1 flex items-center gap-1 rounded-md border px-2 text-[10px] overflow-hidden ${
+                          isSel
+                            ? "border-[#e6c88a] bg-cyan-900/80 text-white ring-1 ring-[#e6c88a]"
+                            : "border-cyan-400/40 bg-cyan-950/70 text-cyan-100"
+                        }`}
+                        style={{
+                          left: ov.startSec * zoomPxPerSec,
+                          width: Math.max(32, ov.durationSec * zoomPxPerSec),
+                        }}
+                      >
+                        <span className="truncate">{ov.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 3. TEXT & CAPTIONS TRACK */}
+            {textLayers.length > 0 && (
+              <div className="flex h-9 items-center">
+                <div
+                  className="sticky left-0 z-20 flex h-9 items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-rose-300/90 shrink-0"
+                  style={{ width: LEFT_GUTTER }}
+                >
+                  Text
+                </div>
+                <div className="relative h-9 flex-1">
+                  {textLayers.map((tx) => {
+                    const isSel = selection.kind === "text" && selection.id === tx.id;
+                    return (
+                      <button
+                        key={tx.id}
+                        type="button"
+                        onClick={() => onSelect({ kind: "text", id: tx.id })}
+                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] overflow-hidden ${
+                          isSel
+                            ? "border-[#e6c88a] bg-rose-900/80 text-white ring-1 ring-[#e6c88a]"
+                            : "border-rose-400/40 bg-rose-950/70 text-rose-100"
+                        }`}
+                        style={{
+                          left: tx.startSec * zoomPxPerSec,
+                          width: Math.max(32, tx.durationSec * zoomPxPerSec),
+                        }}
+                      >
+                        <span className="truncate">
+                          {tx.isCaption ? "CC " : "T "}
+                          {tx.text}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 4. STICKERS TRACK */}
+            {stickers.length > 0 && (
+              <div className="flex h-8 items-center">
+                <div
+                  className="sticky left-0 z-20 flex h-8 items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-amber-300/90 shrink-0"
+                  style={{ width: LEFT_GUTTER }}
+                >
+                  Stickers
+                </div>
+                <div className="relative h-8 flex-1">
+                  {stickers.map((st) => {
+                    const isSel = selection.kind === "sticker" && selection.id === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => onSelect({ kind: "sticker", id: st.id })}
+                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] overflow-hidden ${
+                          isSel
+                            ? "border-[#e6c88a] bg-amber-900/80 text-white ring-1 ring-[#e6c88a]"
+                            : "border-amber-400/40 bg-amber-950/70 text-amber-100"
+                        }`}
+                        style={{
+                          left: st.startSec * zoomPxPerSec,
+                          width: Math.max(30, st.durationSec * zoomPxPerSec),
+                        }}
+                      >
+                        <span className="truncate">{st.label || st.content}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 5. VIDEO EFFECTS TRACK */}
+            {effects.length > 0 && (
+              <div className="flex h-8 items-center">
+                <div
+                  className="sticky left-0 z-20 flex h-8 items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-violet-300/90 shrink-0"
+                  style={{ width: LEFT_GUTTER }}
+                >
+                  Effects
+                </div>
+                <div className="relative h-8 flex-1">
+                  {effects.map((fx) => {
+                    const isSel = selection.kind === "effect" && selection.id === fx.id;
+                    return (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        onClick={() => onSelect({ kind: "effect", id: fx.id })}
+                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] overflow-hidden ${
+                          isSel
+                            ? "border-[#e6c88a] bg-violet-900/80 text-white ring-1 ring-[#e6c88a]"
+                            : "border-violet-400/40 bg-violet-950/70 text-violet-100"
+                        }`}
+                        style={{
+                          left: fx.startSec * zoomPxPerSec,
+                          width: Math.max(32, fx.durationSec * zoomPxPerSec),
+                        }}
+                      >
+                        <span className="truncate">✦ {fx.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 6. AUDIO / MUSIC / SFX / VOICEOVER TRACK */}
+            {(project.music || audioTracks.length > 0) && (
+              <div className="flex min-h-[38px] items-center">
+                <div
+                  className="sticky left-0 z-20 flex h-[38px] items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-emerald-300/90 shrink-0"
+                  style={{ width: LEFT_GUTTER }}
+                >
+                  Audio
+                </div>
+                <div className="relative h-[38px] flex-1">
+                  {project.music && (
+                    <div
+                      className="absolute top-1 bottom-1 flex items-center rounded-md border border-emerald-400/40 bg-emerald-950/70 px-2 text-[10px] text-emerald-100 overflow-hidden"
+                      style={{
+                        left: 0,
+                        width: Math.max(40, timeline.totalDurationSec * zoomPxPerSec),
+                      }}
+                    >
+                      <span className="truncate">
+                        ♪ {project.music.name}
+                        {project.music.detectedBpm ? ` · ${project.music.detectedBpm} BPM` : ""}
+                      </span>
+                    </div>
+                  )}
+                  {audioTracks.map((aud) => {
+                    const isSel = selection.kind === "audio" && selection.id === aud.id;
+                    return (
+                      <button
+                        key={aud.id}
+                        type="button"
+                        onClick={() => onSelect({ kind: "audio", id: aud.id })}
+                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] overflow-hidden ${
+                          isSel
+                            ? "border-[#e6c88a] bg-teal-800/90 text-white ring-1 ring-[#e6c88a]"
+                            : "border-teal-400/50 bg-teal-950/85 text-teal-100"
+                        }`}
+                        style={{
+                          left: aud.startSec * zoomPxPerSec,
+                          width: Math.max(30, aud.durationSec * zoomPxPerSec),
+                        }}
+                      >
+                        <span className="truncate">
+                          {aud.kind === "voiceover" ? "🎙 " : aud.kind === "sfx" ? "⚡ " : "♪ "}
+                          {aud.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

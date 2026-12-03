@@ -2,11 +2,40 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import AdminNav from "@/components/AdminNav";
-import { ContentStudio } from "@/components/studio/ContentStudio";
+import { CapCutStudio } from "@/components/studio/CapCutStudio";
 import type { StudioServiceOption } from "@/lib/studio/types";
 
 const ADMIN_TOKEN_KEY = "admin-token";
+const STUDIO_HANDOFF_KEY = "admin-studio-handoff";
+
+function consumeAuthHandoffIfPresent(): string | null {
+  if (typeof window === "undefined") return null;
+  const existing = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+  if (existing) return existing;
+
+  try {
+    const raw = localStorage.getItem(STUDIO_HANDOFF_KEY);
+    if (!raw) return null;
+    localStorage.removeItem(STUDIO_HANDOFF_KEY);
+    const parsed = JSON.parse(raw) as { token?: string; role?: string; ts?: number };
+    // Only accept handoff tokens created within the last 60 seconds
+    if (
+      typeof parsed.token === "string" &&
+      parsed.token.length > 0 &&
+      typeof parsed.ts === "number" &&
+      Date.now() - parsed.ts < 60_000
+    ) {
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, parsed.token);
+      if (parsed.role) {
+        sessionStorage.setItem("admin-role", parsed.role);
+      }
+      return parsed.token;
+    }
+  } catch {
+    // Ignore malformed storage data
+  }
+  return null;
+}
 
 function getAuthHeaders(): Record<string, string> {
   if (typeof window === "undefined") return {};
@@ -27,13 +56,12 @@ type RawService = {
 export default function AdminStudioPage() {
   const router = useRouter();
   const [authorized, setAuthorized] = useState<boolean | null>(null);
-  const [staffName, setStaffName] = useState<string | null>(null);
   const [services, setServices] = useState<StudioServiceOption[]>([]);
   const [businessName, setBusinessName] = useState<string | undefined>(undefined);
   const [instagramHandle, setInstagramHandle] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+    const token = consumeAuthHandoffIfPresent();
     if (!token) {
       setAuthorized(false);
       router.replace("/admin");
@@ -66,7 +94,6 @@ export default function AdminStudioPage() {
           router.replace("/admin");
           return;
         }
-        setStaffName(typeof data.name === "string" ? data.name : null);
         setAuthorized(true);
       })
       .catch(() => {
@@ -124,20 +151,17 @@ export default function AdminStudioPage() {
 
   if (authorized !== true) {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16 text-center text-sm text-charcoal/60">
-        {authorized === false ? "Redirecting to admin login…" : "Verifying owner access…"}
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#090b10] text-sm text-slate-300">
+        {authorized === false ? "Redirecting to admin login…" : "Opening Content Studio…"}
       </div>
     );
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
-      <AdminNav staffRole="master" staffName={staffName} />
-      <ContentStudio
-        services={services}
-        businessName={businessName}
-        instagramHandle={instagramHandle}
-      />
-    </div>
+    <CapCutStudio
+      services={services}
+      businessName={businessName}
+      instagramHandle={instagramHandle}
+    />
   );
 }

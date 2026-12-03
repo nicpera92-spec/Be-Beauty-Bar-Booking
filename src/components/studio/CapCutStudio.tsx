@@ -1,0 +1,3115 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { extractAudioFromVideoClip } from "@/lib/studio/audio";
+import {
+  autoTimeScriptToCaptions,
+  exportCaptionsToSrt,
+  parseSrtToCaptions,
+} from "@/lib/studio/captions";
+import {
+  detectExportCapabilities,
+  exportReelVideo,
+  type ExportCapabilities,
+} from "@/lib/studio/exporter";
+import {
+  createAudioClipFromFile,
+  createClipFromFile,
+  createLogoFromFile,
+  createMusicFromFile,
+  createOverlayFromFile,
+} from "@/lib/studio/mediaLoader";
+import { SFX_PRESETS, createSfxAudioClip, generateSfxWavBlob } from "@/lib/studio/sfx";
+import {
+  deleteSavedProject,
+  deleteTemplatePreset,
+  listSavedProjects,
+  listTemplatePresets,
+  loadBrandKit,
+  loadSavedProject,
+  saveBrandKit,
+  saveStudioProject,
+  saveTemplatePreset,
+  type SavedProjectSummary,
+} from "@/lib/studio/storage";
+import {
+  LUXURY_PALETTES,
+  STUDIO_TEMPLATES,
+  applyTemplateToProject,
+  computeTimeline,
+  createDefaultProject,
+  getDimensionsForAspect,
+  splitClipAtTime,
+} from "@/lib/studio/templates";
+import type {
+  AspectRatio,
+  CanvasBgMode,
+  ColorAdjustments,
+  ExportFps,
+  ExportProgress,
+  ExportQuality,
+  ExportResolution,
+  ExportResult,
+  LogoPosition,
+  MotionIntensity,
+  SelectionTarget,
+  SfxPresetId,
+  StudioAudioClip,
+  StudioClip,
+  StudioEffectLayer,
+  StudioOverlay,
+  StudioProject,
+  StudioServiceOption,
+  StudioStickerLayer,
+  StudioTemplatePreset,
+  StudioTextLayer,
+  TemplateId,
+  TimingMode,
+  TransitionStyle,
+  VideoEffectType,
+} from "@/lib/studio/types";
+import { StudioCanvas, type StudioCanvasHandle } from "./StudioCanvas";
+import {
+  FILTER_OPTIONS,
+  StudioInspector,
+  TEXT_STYLE_PRESETS,
+  TRANSITION_OPTIONS,
+} from "./StudioInspector";
+import { StudioTimeline } from "./StudioTimeline";
+
+export type StudioToolTab =
+  | "timeline"
+  | "edit"
+  | "media"
+  | "audio"
+  | "text"
+  | "captions"
+  | "stickers"
+  | "overlay"
+  | "effects"
+  | "filters"
+  | "adjust"
+  | "canvas"
+  | "templates"
+  | "brand";
+
+const VIDEO_EFFECT_LIBRARY: { type: VideoEffectType; name: string; tag: string }[] = [
+  { type: "shimmer", name: "Gold Shimmer", tag: "Glamour" },
+  { type: "dreamy-glow", name: "Dreamy Bloom", tag: "Beauty" },
+  { type: "light-leak", name: "Warm Light Leak", tag: "Cinema" },
+  { type: "sparkle-stars", name: "Sparkle Stars", tag: "Glamour" },
+  { type: "film-grain", name: "35mm Film Grain", tag: "Retro" },
+  { type: "vhs", name: "VHS Scanlines", tag: "Retro" },
+  { type: "rgb-glitch", name: "RGB Glitch", tag: "Trending" },
+  { type: "flash-beat", name: "Beat Flash", tag: "Trending" },
+  { type: "camera-shake", name: "Camera Shake", tag: "Action" },
+  { type: "prism", name: "Prism Rainbow", tag: "Aesthetic" },
+  { type: "vignette-pulse", name: "Vignette Pulse", tag: "Mood" },
+  { type: "tilt-shift", name: "Focus Framing", tag: "Cinema" },
+  { type: "bw-film", name: "Noir Film", tag: "Retro" },
+];
+
+const EMOJI_STICKERS = [
+  "✨",
+  "💅",
+  "👁️",
+  "💋",
+  "👑",
+  "💎",
+  "🤍",
+  "🖤",
+  "🔥",
+  "💫",
+  "🌸",
+  "🥂",
+  "⭐",
+  "💖",
+  "🦋",
+  "🎀",
+];
+
+const BADGE_STICKERS = [
+  { text: "NEW", bg: "#e6c88a", fg: "#0b0d14" },
+  { text: "BOOK NOW", bg: "#0f172a", fg: "#e6c88a" },
+  { text: "BEFORE", bg: "#1e293b", fg: "#ffffff" },
+  { text: "AFTER", bg: "#e6c88a", fg: "#0b0d14" },
+  { text: "LIMITED SLOTS", bg: "#9f1239", fg: "#ffffff" },
+  { text: "VIP GLOW", bg: "#d4b483", fg: "#0b0d14" },
+  { text: "LINK IN BIO", bg: "#ffffff", fg: "#0b0d14" },
+  { text: "BBBAR.CO.UK", bg: "#0b0d14", fg: "#e6c88a" },
+];
+
+const ADJUST_SLIDERS: {
+  key: keyof ColorAdjustments;
+  label: string;
+  min: number;
+  max: number;
+}[] = [
+  { key: "brightness", label: "Brightness", min: -100, max: 100 },
+  { key: "contrast", label: "Contrast", min: -100, max: 100 },
+  { key: "saturation", label: "Saturation", min: -100, max: 100 },
+  { key: "exposure", label: "Exposure", min: -100, max: 100 },
+  { key: "warmth", label: "Warmth / Temp", min: -100, max: 100 },
+  { key: "tint", label: "Tint", min: -100, max: 100 },
+  { key: "highlights", label: "Highlights", min: -100, max: 100 },
+  { key: "shadows", label: "Shadows", min: -100, max: 100 },
+  { key: "fade", label: "Matte Fade", min: 0, max: 100 },
+  { key: "vignette", label: "Vignette", min: 0, max: 100 },
+  { key: "grain", label: "Grain", min: 0, max: 100 },
+  { key: "sharpen", label: "Clarity", min: 0, max: 100 },
+];
+
+const DOCK_TOOLS: { id: StudioToolTab; label: string; icon: string }[] = [
+  { id: "edit", label: "Edit", icon: "✂" },
+  { id: "media", label: "Media", icon: "＋" },
+  { id: "audio", label: "Audio", icon: "♪" },
+  { id: "text", label: "Text", icon: "T" },
+  { id: "captions", label: "Captions", icon: "CC" },
+  { id: "stickers", label: "Stickers", icon: "✦" },
+  { id: "overlay", label: "Overlay", icon: "⧉" },
+  { id: "effects", label: "Effects", icon: "✧" },
+  { id: "filters", label: "Filters", icon: "◐" },
+  { id: "adjust", label: "Adjust", icon: "⚙" },
+  { id: "canvas", label: "Ratio", icon: "▭" },
+  { id: "templates", label: "Templates", icon: "❖" },
+  { id: "brand", label: "Brand", icon: "♛" },
+];
+
+interface CapCutStudioProps {
+  services: StudioServiceOption[];
+  businessName?: string;
+  instagramHandle?: string;
+}
+
+export function CapCutStudio({
+  services,
+  businessName,
+  instagramHandle,
+}: CapCutStudioProps) {
+  const router = useRouter();
+  const canvasHandleRef = useRef<StudioCanvasHandle | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const overlayInputRef = useRef<HTMLInputElement | null>(null);
+  const stickerImgInputRef = useRef<HTMLInputElement | null>(null);
+  const musicInputRef = useRef<HTMLInputElement | null>(null);
+  const extraAudioInputRef = useRef<HTMLInputElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const srtInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [project, setProject] = useState<StudioProject>(() =>
+    createDefaultProject({
+      brandName: businessName || "Be Beauty Bar",
+      handle: instagramHandle || "@bebeautybar",
+      bookingUrl: "bbbar.co.uk",
+    })
+  );
+
+  // Undo / Redo stacks
+  const [undoStack, setUndoStack] = useState<StudioProject[]>([]);
+  const [redoStack, setRedoStack] = useState<StudioProject[]>([]);
+
+  const updateProject = useCallback(
+    (updater: (prev: StudioProject) => StudioProject, recordHistory = true) => {
+      setProject((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        if (recordHistory) {
+          setUndoStack((u) => [...u.slice(-34), prev]);
+          setRedoStack([]);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((u) => {
+      if (u.length === 0) return u;
+      const last = u[u.length - 1];
+      setProject((curr) => {
+        setRedoStack((r) => [...r.slice(-34), curr]);
+        return last;
+      });
+      return u.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((r) => {
+      if (r.length === 0) return r;
+      const next = r[r.length - 1];
+      setProject((curr) => {
+        setUndoStack((u) => [...u.slice(-34), curr]);
+        return next;
+      });
+      return r.slice(0, -1);
+    });
+  }, []);
+
+  // Playback & UI state
+  const [currentTime, setCurrentTime] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [selection, setSelection] = useState<SelectionTarget>({ kind: "none" });
+  const [desktopTool, setDesktopTool] = useState<StudioToolTab>("media");
+  const [mobileSheet, setMobileSheet] = useState<StudioToolTab>("timeline");
+  const [zoomPxPerSec, setZoomPxPerSec] = useState(56);
+  const [fullscreenPreview, setFullscreenPreview] = useState(false);
+  const [isPopout, setIsPopout] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsDesktop(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  // Modals & status
+  const [notice, setNotice] = useState<{ type: "ok" | "error" | "info"; text: string } | null>(
+    null
+  );
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [showLibraryModal, setShowLibraryModal] = useState(false);
+
+  // Storage & Presets
+  const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
+  const [savedPresets, setSavedPresets] = useState<StudioTemplatePreset[]>([]);
+  const [savingProject, setSavingProject] = useState(false);
+  const [presetNameInput, setPresetNameInput] = useState("");
+
+  // Voiceover recording
+  const [isRecordingVo, setIsRecordingVo] = useState(false);
+  const [voSeconds, setVoSeconds] = useState(0);
+  const voRecorderRef = useRef<MediaRecorder | null>(null);
+  const voChunksRef = useRef<Blob[]>([]);
+  const voTimerRef = useRef<number | null>(null);
+  const voStartAtRef = useRef<number>(0);
+
+  // Captions / Speech-to-Text
+  const [captionScript, setCaptionScript] = useState("");
+  const [isDictating, setIsDictating] = useState(false);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
+
+  // Export state
+  const [exportRes, setExportRes] = useState<ExportResolution>("1080p");
+  const [exportQuality, setExportQuality] = useState<ExportQuality>("high");
+  const [exportCaps, setExportCaps] = useState<ExportCapabilities | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
+  const [exportResult, setExportResult] = useState<ExportResult | null>(null);
+  const [exportResultUrl, setExportResultUrl] = useState<string | null>(null);
+  const exportAbortRef = useRef<AbortController | null>(null);
+
+  const timeline = useMemo(() => computeTimeline(project), [project]);
+
+  const showToast = useCallback((type: "ok" | "error" | "info", text: string) => {
+    setNotice({ type, text });
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4200);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      setIsPopout(Boolean(window.opener) || params.get("popout") === "1");
+    }
+  }, []);
+
+  // Load saved library & brand kit once
+  const refreshLibrary = useCallback(async () => {
+    try {
+      const [projs, presets] = await Promise.all([listSavedProjects(), listTemplatePresets()]);
+      setSavedProjects(projs);
+      setSavedPresets(presets);
+    } catch {
+      // Ignore if IndexedDB unavailable
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshLibrary();
+    void loadBrandKit()
+      .then((kit) => {
+        if (!kit) return;
+        setProject((prev) => ({
+          ...prev,
+          branding: { ...prev.branding, ...kit.branding },
+          logo: prev.logo ?? kit.logo,
+        }));
+      })
+      .catch(() => {});
+  }, [refreshLibrary]);
+
+  // Sync brand props once loaded
+  useEffect(() => {
+    if (!businessName && !instagramHandle) return;
+    setProject((prev) => ({
+      ...prev,
+      branding: {
+        ...prev.branding,
+        brandName: businessName || prev.branding.brandName,
+        handle: instagramHandle || prev.branding.handle,
+      },
+      text: {
+        ...prev.text,
+        eyebrow: (businessName || prev.branding.brandName).toUpperCase(),
+      },
+    }));
+  }, [businessName, instagramHandle]);
+
+  // Detect export capabilities when export modal opens or aspect/fps changes
+  useEffect(() => {
+    if (!showExportModal) return;
+    void detectExportCapabilities(exportRes, project.aspectRatio ?? "9:16", project.fps ?? 30)
+      .then(setExportCaps)
+      .catch(() => {});
+  }, [showExportModal, exportRes, project.aspectRatio, project.fps]);
+
+  // Keyboard shortcuts (Desktop CapCut muscle memory)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if (e.code === "Space") {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        setIsPlaying(false);
+        setCurrentTime((t) => Math.max(0, t - 1 / (project.fps ?? 30)));
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        setIsPlaying(false);
+        setCurrentTime((t) => Math.min(timeline.totalDurationSec, t + 1 / (project.fps ?? 30)));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [handleUndo, handleRedo, project.fps, timeline.totalDurationSec]);
+
+  // ── NAVIGATION: Back to Admin & Pop Out to New Window ───────────────────────
+  const handleBackToAdmin = () => {
+    if (typeof window !== "undefined" && window.opener && !window.opener.closed) {
+      window.opener.focus();
+      window.close();
+      return;
+    }
+    router.push("/admin");
+  };
+
+  const handleOpenInNewWindow = () => {
+    if (typeof window === "undefined") return;
+    try {
+      // Hand off admin session token briefly via localStorage so a fresh tab/window stays authenticated
+      const tok = sessionStorage.getItem("admin-token");
+      const role = sessionStorage.getItem("admin-role");
+      if (tok) {
+        localStorage.setItem(
+          "admin-studio-handoff",
+          JSON.stringify({ token: tok, role: role || "master", ts: Date.now() })
+        );
+      }
+    } catch {
+      // Ignore storage error
+    }
+    const win = window.open(
+      "/admin/studio?popout=1",
+      "be-beauty-capcut-studio",
+      "width=1440,height=900,menubar=no,toolbar=no,location=yes,resizable=yes"
+    );
+    if (!win) {
+      showToast("info", "Popup blocked by browser — you are already in full-screen Studio mode.");
+    }
+  };
+
+  // ── MEDIA HANDLERS ──────────────────────────────────────────────────────────
+  const handleAddMediaFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const loaded: StudioClip[] = [];
+    let failed = 0;
+    for (const file of Array.from(files)) {
+      try {
+        loaded.push(await createClipFromFile(file));
+      } catch {
+        failed++;
+      }
+    }
+    if (loaded.length > 0) {
+      updateProject((prev) => ({
+        ...prev,
+        clips: [...prev.clips, ...loaded],
+        updatedAt: Date.now(),
+      }));
+      setSelection({ kind: "clip", id: loaded[0].id });
+      showToast("ok", `Added ${loaded.length} clip${loaded.length === 1 ? "" : "s"} to timeline.`);
+    }
+    if (failed > 0) {
+      showToast("error", `${failed} file${failed === 1 ? "" : "s"} could not be read.`);
+    }
+  };
+
+  const handleAddOverlayFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const ov = await createOverlayFromFile(file, currentTime);
+      updateProject((prev) => ({
+        ...prev,
+        overlays: [...(prev.overlays ?? []), ov],
+        updatedAt: Date.now(),
+      }));
+      setSelection({ kind: "overlay", id: ov.id });
+      showToast("ok", "Overlay added! Drag it on the preview or adjust mask & Chroma Key.");
+    } catch {
+      showToast("error", "Could not load overlay file.");
+    }
+  };
+
+  const handleUploadStickerImage = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const st: StudioStickerLayer = {
+      id: `st-${Date.now().toString(36)}`,
+      kind: "image",
+      content: file.name,
+      label: file.name.replace(/\.[^.]+$/, ""),
+      mimeType: file.type || "image/png",
+      blob: file,
+      objectUrl: url,
+      startSec: Number(currentTime.toFixed(2)),
+      durationSec: Math.min(4, Math.max(1.5, timeline.totalDurationSec - currentTime)),
+      x: 0.5,
+      y: 0.5,
+      scale: 1,
+      rotation: 0,
+      opacity: 1,
+      animation: "pop",
+    };
+    updateProject((prev) => ({
+      ...prev,
+      stickers: [...(prev.stickers ?? []), st],
+      updatedAt: Date.now(),
+    }));
+    setSelection({ kind: "sticker", id: st.id });
+    showToast("ok", "Image sticker added — drag it on the preview to position.");
+  };
+
+  const handleUploadMusic = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const track = await createMusicFromFile(file);
+      updateProject((prev) => ({ ...prev, music: track, updatedAt: Date.now() }));
+      showToast(
+        "ok",
+        track.detectedBpm
+          ? `Added "${track.name}" (${track.detectedBpm} BPM detected!).`
+          : `Added "${track.name}" to Audio track.`
+      );
+    } catch {
+      showToast("error", "Could not decode audio file. Try MP3, M4A, or WAV.");
+    }
+  };
+
+  const handleUploadExtraAudio = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const clip = await createAudioClipFromFile(file, "music", currentTime);
+      updateProject((prev) => ({
+        ...prev,
+        audioTracks: [...(prev.audioTracks ?? []), clip],
+        updatedAt: Date.now(),
+      }));
+      setSelection({ kind: "audio", id: clip.id });
+      showToast("ok", `Added audio track "${clip.name}" at ${currentTime.toFixed(1)}s.`);
+    } catch {
+      showToast("error", "Could not decode audio file.");
+    }
+  };
+
+  const handleUploadLogo = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const logo = await createLogoFromFile(file);
+      updateProject((prev) => ({ ...prev, logo, updatedAt: Date.now() }));
+      showToast("ok", "Brand logo uploaded.");
+    } catch {
+      showToast("error", "Could not load logo image.");
+    }
+  };
+
+  // ── CAPCUT EDIT ACTIONS ─────────────────────────────────────────────────────
+  const handleSplitAtPlayhead = useCallback(() => {
+    const res = splitClipAtTime(project, currentTime);
+    if (!res) {
+      showToast("info", "Move the playhead inside a clip (at least 0.3s from its edges) to split.");
+      return;
+    }
+    updateProject(() => res.project);
+    setSelection({ kind: "clip", id: res.newClipId });
+    showToast("ok", `Clip split at ${currentTime.toFixed(1)}s.`);
+  }, [project, currentTime, updateProject, showToast]);
+
+  const handleFreezeFrame = useCallback(async () => {
+    const blob = await canvasHandleRef.current?.captureCurrentFrameBlob();
+    if (!blob) {
+      showToast("error", "Could not capture freeze frame.");
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const [w, h] = getDimensionsForAspect(project.aspectRatio ?? "9:16", "1080p");
+    const freezeClip: StudioClip = {
+      id: `freeze-${Date.now().toString(36)}`,
+      kind: "image",
+      name: `Freeze ${currentTime.toFixed(1)}s`,
+      mimeType: "image/png",
+      blob,
+      objectUrl: url,
+      width: w,
+      height: h,
+      sourceDuration: 0,
+      trimStart: 0,
+      durationSec: 2,
+      motion: "static",
+      transitionIn: "none",
+    };
+    updateProject((prev) => {
+      const tl = computeTimeline(prev);
+      const segIdx = tl.segments.findIndex(
+        (s) => s.kind === "clip" && currentTime >= s.startSec && currentTime <= s.endSec
+      );
+      const insertAt =
+        segIdx >= 0 && tl.segments[segIdx].kind === "clip"
+          ? (tl.segments[segIdx] as Extract<typeof tl.segments[number], { kind: "clip" }>)
+              .clipIndex + 1
+          : prev.clips.length;
+      const nextClips = [...prev.clips];
+      nextClips.splice(insertAt, 0, freezeClip);
+      return {
+        ...prev,
+        useManualTimeline: true,
+        clips: nextClips,
+        updatedAt: Date.now(),
+      };
+    });
+    setSelection({ kind: "clip", id: freezeClip.id });
+    showToast("ok", "Freeze frame (2.0s still) inserted on timeline!");
+  }, [currentTime, project.aspectRatio, updateProject, showToast]);
+
+  const handleExtractClipAudio = async (clip: StudioClip) => {
+    try {
+      const seg = timeline.segments.find(
+        (s) => s.kind === "clip" && project.clips[s.clipIndex]?.id === clip.id
+      );
+      const startAt = seg ? seg.startSec : currentTime;
+      const extracted = await extractAudioFromVideoClip(clip, startAt);
+      updateProject((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) => (c.id === clip.id ? { ...c, muted: true } : c)),
+        audioTracks: [...(prev.audioTracks ?? []), extracted],
+        updatedAt: Date.now(),
+      }));
+      setSelection({ kind: "audio", id: extracted.id });
+      showToast("ok", "Audio extracted onto Audio track (original clip muted).");
+    } catch {
+      showToast("error", "This video clip has no decodable audio track.");
+    }
+  };
+
+  // ── CLIP / LAYER CRUD ───────────────────────────────────────────────────────
+  const handleUpdateClip = useCallback(
+    (clipId: string, patch: Partial<StudioClip>, enableManual = false) => {
+      updateProject((prev) => ({
+        ...prev,
+        useManualTimeline: enableManual ? true : prev.useManualTimeline,
+        clips: prev.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
+        updatedAt: Date.now(),
+      }));
+    },
+    [updateProject]
+  );
+
+  const handleDuplicateClip = (clipId: string) => {
+    updateProject((prev) => {
+      const idx = prev.clips.findIndex((c) => c.id === clipId);
+      if (idx === -1) return prev;
+      const orig = prev.clips[idx];
+      const copy: StudioClip = {
+        ...orig,
+        id: `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        name: `${orig.name} (copy)`,
+      };
+      const next = [...prev.clips];
+      next.splice(idx + 1, 0, copy);
+      return { ...prev, clips: next, updatedAt: Date.now() };
+    });
+  };
+
+  const handleMoveClip = (clipId: string, dir: -1 | 1) => {
+    updateProject((prev) => {
+      const idx = prev.clips.findIndex((c) => c.id === clipId);
+      const target = idx + dir;
+      if (idx === -1 || target < 0 || target >= prev.clips.length) return prev;
+      const next = [...prev.clips];
+      const [item] = next.splice(idx, 1);
+      next.splice(target, 0, item);
+      return { ...prev, clips: next, updatedAt: Date.now() };
+    });
+  };
+
+  const handleDeleteClip = (clipId: string) => {
+    updateProject((prev) => ({
+      ...prev,
+      clips: prev.clips.filter((c) => c.id !== clipId),
+      updatedAt: Date.now(),
+    }));
+    setSelection({ kind: "none" });
+  };
+
+  const handleAddKeyframe = (clipId: string) => {
+    const seg = timeline.segments.find(
+      (s) => s.kind === "clip" && project.clips[s.clipIndex]?.id === clipId
+    );
+    const ratio = seg
+      ? Math.max(0, Math.min(1, (currentTime - seg.startSec) / Math.max(0.1, seg.durationSec)))
+      : 0.5;
+    updateProject((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) => {
+        if (c.id !== clipId) return c;
+        const existing = (c.keyframes ?? []).filter((k) => Math.abs(k.timeRatio - ratio) > 0.03);
+        const kf = {
+          id: `kf-${Date.now().toString(36)}`,
+          timeRatio: Number(ratio.toFixed(3)),
+          scale: c.scale ?? 1,
+          posX: c.posX ?? 0,
+          posY: c.posY ?? 0,
+          rotation: c.rotation ?? 0,
+          opacity: c.opacity ?? 1,
+        };
+        return { ...c, keyframes: [...existing, kf] };
+      }),
+    }));
+    showToast("ok", `Keyframe ◆ added at ${Math.round(ratio * 100)}% of clip.`);
+  };
+
+  const handleClearKeyframes = (clipId: string) => {
+    handleUpdateClip(clipId, { keyframes: [] });
+  };
+
+  // Text Layers
+  const handleAddTextLayer = (presetId?: string) => {
+    const preset = TEXT_STYLE_PRESETS.find((p) => p.id === presetId);
+    const layer: StudioTextLayer = {
+      id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      text: "Your Headline Here",
+      startSec: Number(currentTime.toFixed(2)),
+      durationSec: Math.min(4, Math.max(1.5, timeline.totalDurationSec - currentTime)),
+      x: 0.5,
+      y: 0.5,
+      fontFamily: "editorial",
+      fontSize: 58,
+      bold: true,
+      italic: false,
+      uppercase: false,
+      letterSpacing: 0.5,
+      align: "center",
+      color: "#ffffff",
+      strokeColor: "#000000",
+      strokeWidth: 0,
+      bgColor: "#080b12",
+      bgOpacity: 0.45,
+      shadow: true,
+      rotation: 0,
+      opacity: 1,
+      animation: "pop",
+      stylePreset: presetId,
+      ...(preset?.patch ?? {}),
+    };
+    updateProject((prev) => ({
+      ...prev,
+      textLayers: [...(prev.textLayers ?? []), layer],
+      updatedAt: Date.now(),
+    }));
+    setSelection({ kind: "text", id: layer.id });
+    setMobileSheet("edit");
+  };
+
+  const handleAddSticker = (
+    kind: "emoji" | "badge",
+    content: string,
+    opts?: { bgColor?: string; color?: string }
+  ) => {
+    const st: StudioStickerLayer = {
+      id: `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      kind,
+      content,
+      label: content,
+      startSec: Number(currentTime.toFixed(2)),
+      durationSec: Math.min(4, Math.max(1.5, timeline.totalDurationSec - currentTime)),
+      x: 0.5,
+      y: 0.35,
+      scale: 1,
+      rotation: 0,
+      opacity: 1,
+      bgColor: opts?.bgColor,
+      color: opts?.color,
+      animation: "pop",
+    };
+    updateProject((prev) => ({
+      ...prev,
+      stickers: [...(prev.stickers ?? []), st],
+      updatedAt: Date.now(),
+    }));
+    setSelection({ kind: "sticker", id: st.id });
+    showToast("ok", "Sticker added — drag it directly on the video preview!");
+  };
+
+  const handleAddVideoEffect = (type: VideoEffectType, name: string) => {
+    const fx: StudioEffectLayer = {
+      id: `fx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      type,
+      name,
+      startSec: Number(currentTime.toFixed(2)),
+      durationSec: Math.min(4, Math.max(1.5, timeline.totalDurationSec - currentTime)),
+      intensity: 0.75,
+      speed: 1,
+    };
+    updateProject((prev) => ({
+      ...prev,
+      effects: [...(prev.effects ?? []), fx],
+      updatedAt: Date.now(),
+    }));
+    setSelection({ kind: "effect", id: fx.id });
+    showToast("ok", `Added "${name}" effect at ${currentTime.toFixed(1)}s.`);
+  };
+
+  const handlePreviewSfx = (preset: SfxPresetId) => {
+    const { blob } = generateSfxWavBlob(preset);
+    const url = URL.createObjectURL(blob);
+    const a = new Audio(url);
+    a.volume = 0.85;
+    a.onended = () => URL.revokeObjectURL(url);
+    void a.play().catch(() => {});
+  };
+
+  const handleAddSfxToTimeline = (preset: SfxPresetId) => {
+    const clip = createSfxAudioClip(preset, currentTime);
+    updateProject((prev) => ({
+      ...prev,
+      audioTracks: [...(prev.audioTracks ?? []), clip],
+      updatedAt: Date.now(),
+    }));
+    setSelection({ kind: "audio", id: clip.id });
+    handlePreviewSfx(preset);
+    showToast("ok", `Added "${clip.name}" SFX at ${currentTime.toFixed(1)}s.`);
+  };
+
+  // ── VOICEOVER RECORDER ──────────────────────────────────────────────────────
+  const handleToggleVoiceover = async () => {
+    if (isRecordingVo) {
+      voRecorderRef.current?.stop();
+      setIsRecordingVo(false);
+      if (voTimerRef.current) clearInterval(voTimerRef.current);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      showToast("error", "Microphone recording is not available in this browser.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      voChunksRef.current = [];
+      voStartAtRef.current = currentTime;
+      rec.ondataavailable = (e) => {
+        if (e.data.size > 0) voChunksRef.current.push(e.data);
+      };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(voChunksRef.current, { type: rec.mimeType || "audio/webm" });
+        const dur = Math.max(0.5, voSeconds || 1);
+        const voClip: StudioAudioClip = {
+          id: `vo-${Date.now().toString(36)}`,
+          kind: "voiceover",
+          name: `Voiceover ${voStartAtRef.current.toFixed(1)}s`,
+          mimeType: blob.type || "audio/webm",
+          blob,
+          objectUrl: URL.createObjectURL(blob),
+          sourceDuration: dur,
+          startSec: Number(voStartAtRef.current.toFixed(2)),
+          trimStart: 0,
+          durationSec: Number(dur.toFixed(2)),
+          volume: 1.2,
+          speed: 1,
+          fadeInSec: 0.08,
+          fadeOutSec: 0.12,
+        };
+        updateProject((prev) => ({
+          ...prev,
+          audioTracks: [...(prev.audioTracks ?? []), voClip],
+          updatedAt: Date.now(),
+        }));
+        setSelection({ kind: "audio", id: voClip.id });
+        setVoSeconds(0);
+        showToast("ok", "Voiceover recorded onto Audio track!");
+      };
+      voRecorderRef.current = rec;
+      setVoSeconds(0);
+      setIsRecordingVo(true);
+      setIsPlaying(true);
+      rec.start(200);
+      const startWall = performance.now();
+      voTimerRef.current = window.setInterval(() => {
+        setVoSeconds((performance.now() - startWall) / 1000);
+      }, 100);
+    } catch {
+      showToast("error", "Microphone permission denied.");
+    }
+  };
+
+  // ── LIVE SPEECH-TO-CAPTIONS (Web Speech API) ────────────────────────────────
+  const handleToggleSpeechCaptions = () => {
+    if (isDictating) {
+      speechRecRef.current?.stop();
+      setIsDictating(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        continuous: boolean;
+        interimResults: boolean;
+        lang: string;
+        onresult: (ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        continuous: boolean;
+        interimResults: boolean;
+        lang: string;
+        onresult: (ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) {
+      showToast("info", "Browser live speech recognition is unavailable here — paste script below to auto-time captions.");
+      return;
+    }
+    const rec = new Ctor();
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.lang = "en-GB";
+    rec.onresult = (ev) => {
+      const finals: string[] = [];
+      for (let i = 0; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal) finals.push(ev.results[i][0].transcript.trim());
+      }
+      if (finals.length > 0) {
+        setCaptionScript((prev) => (prev ? `${prev}\n${finals[finals.length - 1]}` : finals[finals.length - 1]));
+      }
+    };
+    rec.onerror = () => setIsDictating(false);
+    rec.onend = () => setIsDictating(false);
+    speechRecRef.current = rec;
+    setIsDictating(true);
+    rec.start();
+  };
+
+  const handleGenerateCaptionsFromScript = () => {
+    const layers = autoTimeScriptToCaptions(captionScript, timeline.totalDurationSec, currentTime);
+    if (layers.length === 0) {
+      showToast("info", "Type or dictate a script first.");
+      return;
+    }
+    updateProject((prev) => ({
+      ...prev,
+      textLayers: [...(prev.textLayers ?? []), ...layers],
+      updatedAt: Date.now(),
+    }));
+    setSelection({ kind: "text", id: layers[0].id });
+    showToast("ok", `Generated ${layers.length} synced karaoke captions!`);
+  };
+
+  const handleImportSrt = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const layers = parseSrtToCaptions(text);
+    if (layers.length === 0) {
+      showToast("error", "No valid SRT captions found in that file.");
+      return;
+    }
+    updateProject((prev) => ({
+      ...prev,
+      textLayers: [...(prev.textLayers ?? []), ...layers],
+      updatedAt: Date.now(),
+    }));
+    showToast("ok", `Imported ${layers.length} captions from ${file.name}.`);
+  };
+
+  const handleExportSrt = () => {
+    const caps = (project.textLayers ?? []).filter((t) => t.isCaption || t.text.trim());
+    if (caps.length === 0) {
+      showToast("info", "Add text or caption layers first.");
+      return;
+    }
+    const srt = exportCaptionsToSrt(caps);
+    const blob = new Blob([srt], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "captions"}.srt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  // Direct drag on canvas for selected layer
+  const handleMoveLayerOnCanvas = useCallback(
+    (target: SelectionTarget, x: number, y: number) => {
+      if (target.kind === "text") {
+        setProject((prev) => ({
+          ...prev,
+          textLayers: (prev.textLayers ?? []).map((t) =>
+            t.id === target.id ? { ...t, x, y } : t
+          ),
+        }));
+      } else if (target.kind === "sticker") {
+        setProject((prev) => ({
+          ...prev,
+          stickers: (prev.stickers ?? []).map((s) =>
+            s.id === target.id ? { ...s, x, y } : s
+          ),
+        }));
+      } else if (target.kind === "overlay") {
+        setProject((prev) => ({
+          ...prev,
+          overlays: (prev.overlays ?? []).map((o) =>
+            o.id === target.id ? { ...o, x, y } : o
+          ),
+        }));
+      }
+    },
+    []
+  );
+
+  // ── SAVE / LOAD / PRESETS / EXPORT ──────────────────────────────────────────
+  const handleSaveProject = async () => {
+    setSavingProject(true);
+    try {
+      await saveStudioProject(project);
+      await refreshLibrary();
+      showToast("ok", `Saved "${project.name}" locally on this device.`);
+    } catch {
+      showToast("error", "Could not save project to browser storage.");
+    } finally {
+      setSavingProject(false);
+    }
+  };
+
+  const handleLoadSavedProject = async (id: string) => {
+    try {
+      const loaded = await loadSavedProject(id);
+      if (!loaded) return;
+      setProject(loaded);
+      setCurrentTime(0);
+      setIsPlaying(false);
+      setSelection({ kind: "none" });
+      setShowLibraryModal(false);
+      showToast("ok", `Loaded "${loaded.name}".`);
+    } catch {
+      showToast("error", "Could not load saved project.");
+    }
+  };
+
+  const handleSavePreset = async () => {
+    const name = presetNameInput.trim();
+    if (!name) return;
+    const preset: StudioTemplatePreset = {
+      id: `preset-${Date.now().toString(36)}`,
+      name,
+      createdAt: Date.now(),
+      templateId: project.templateId,
+      transition: project.transition,
+      motionIntensity: project.motionIntensity,
+      colorGrade: project.colorGrade,
+      timingMode: project.timingMode,
+      durationSec: project.durationSec,
+      text: project.text,
+      branding: project.branding,
+    };
+    await saveTemplatePreset(preset);
+    setPresetNameInput("");
+    await refreshLibrary();
+    showToast("ok", `Saved preset "${name}".`);
+  };
+
+  const handleStartExport = async () => {
+    if (isExporting) return;
+    setIsPlaying(false);
+    setIsExporting(true);
+    setExportResult(null);
+    if (exportResultUrl) {
+      URL.revokeObjectURL(exportResultUrl);
+      setExportResultUrl(null);
+    }
+    const ctrl = new AbortController();
+    exportAbortRef.current = ctrl;
+    try {
+      const res = await exportReelVideo({
+        project,
+        resolution: exportRes,
+        quality: exportQuality,
+        onProgress: setExportProgress,
+        signal: ctrl.signal,
+      });
+      setExportResult(res);
+      const url = URL.createObjectURL(res.blob);
+      setExportResultUrl(url);
+      showToast("ok", `Exported ${res.width}×${res.height} ${res.fileExtension.toUpperCase()}!`);
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        showToast("error", err instanceof Error ? err.message : "Export failed.");
+      }
+    } finally {
+      setIsExporting(false);
+      exportAbortRef.current = null;
+    }
+  };
+
+  const handleDownloadExport = () => {
+    if (!exportResult || !exportResultUrl) return;
+    const a = document.createElement("a");
+    a.href = exportResultUrl;
+    a.download = exportResult.filename;
+    a.click();
+  };
+
+  const handleShareExport = async () => {
+    if (!exportResult) return;
+    const file = new File([exportResult.blob], exportResult.filename, {
+      type: exportResult.mimeType,
+    });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: project.name }).catch(() => {});
+    } else {
+      handleDownloadExport();
+    }
+  };
+
+  // Helper to open a tool on both desktop & mobile
+  const openTool = (tool: StudioToolTab) => {
+    setDesktopTool(tool);
+    setMobileSheet((prev) => (prev === tool ? "timeline" : tool));
+  };
+
+  const handleSelectOnTimeline = (target: SelectionTarget) => {
+    setSelection(target);
+    if (target.kind !== "none") {
+      // On mobile keep timeline visible unless user taps Edit, or allow instant edit
+    }
+  };
+
+  const handleSelectTransitionForClip = (clipId: string) => {
+    setSelection({ kind: "clip", id: clipId });
+    setMobileSheet("edit");
+  };
+
+  const inspectorNode = (
+    <StudioInspector
+      project={project}
+      selection={selection}
+      currentTime={currentTime}
+      totalDurationSec={timeline.totalDurationSec}
+      onUpdateClip={handleUpdateClip}
+      onApplyTransitionToAll={(style) =>
+        updateProject((prev) => ({
+          ...prev,
+          transition: style,
+          clips: prev.clips.map((c) => ({ ...c, transitionIn: style })),
+        }))
+      }
+      onSplitAtPlayhead={handleSplitAtPlayhead}
+      onFreezeFrame={() => void handleFreezeFrame()}
+      onExtractClipAudio={(c) => void handleExtractClipAudio(c)}
+      onDuplicateClip={handleDuplicateClip}
+      onMoveClip={handleMoveClip}
+      onDeleteClip={handleDeleteClip}
+      onAddKeyframe={handleAddKeyframe}
+      onClearKeyframes={handleClearKeyframes}
+      onUpdateOverlay={(id, patch) =>
+        updateProject((prev) => ({
+          ...prev,
+          overlays: (prev.overlays ?? []).map((o) => (o.id === id ? { ...o, ...patch } : o)),
+        }))
+      }
+      onDeleteOverlay={(id) => {
+        updateProject((prev) => ({
+          ...prev,
+          overlays: (prev.overlays ?? []).filter((o) => o.id !== id),
+        }));
+        setSelection({ kind: "none" });
+      }}
+      onUpdateTextLayer={(id, patch) =>
+        updateProject((prev) => ({
+          ...prev,
+          textLayers: (prev.textLayers ?? []).map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        }))
+      }
+      onDuplicateTextLayer={(id) =>
+        updateProject((prev) => {
+          const orig = (prev.textLayers ?? []).find((t) => t.id === id);
+          if (!orig) return prev;
+          const copy: StudioTextLayer = {
+            ...orig,
+            id: `txt-${Date.now().toString(36)}`,
+            y: Math.min(0.88, orig.y + 0.08),
+          };
+          return { ...prev, textLayers: [...(prev.textLayers ?? []), copy] };
+        })
+      }
+      onDeleteTextLayer={(id) => {
+        updateProject((prev) => ({
+          ...prev,
+          textLayers: (prev.textLayers ?? []).filter((t) => t.id !== id),
+        }));
+        setSelection({ kind: "none" });
+      }}
+      onUpdateSticker={(id, patch) =>
+        updateProject((prev) => ({
+          ...prev,
+          stickers: (prev.stickers ?? []).map((s) => (s.id === id ? { ...s, ...patch } : s)),
+        }))
+      }
+      onDeleteSticker={(id) => {
+        updateProject((prev) => ({
+          ...prev,
+          stickers: (prev.stickers ?? []).filter((s) => s.id !== id),
+        }));
+        setSelection({ kind: "none" });
+      }}
+      onUpdateEffect={(id, patch) =>
+        updateProject((prev) => ({
+          ...prev,
+          effects: (prev.effects ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)),
+        }))
+      }
+      onDeleteEffect={(id) => {
+        updateProject((prev) => ({
+          ...prev,
+          effects: (prev.effects ?? []).filter((e) => e.id !== id),
+        }));
+        setSelection({ kind: "none" });
+      }}
+      onUpdateAudioClip={(id, patch) =>
+        updateProject((prev) => ({
+          ...prev,
+          audioTracks: (prev.audioTracks ?? []).map((a) =>
+            a.id === id ? { ...a, ...patch } : a
+          ),
+        }))
+      }
+      onDeleteAudioClip={(id) => {
+        updateProject((prev) => ({
+          ...prev,
+          audioTracks: (prev.audioTracks ?? []).filter((a) => a.id !== id),
+        }));
+        setSelection({ kind: "none" });
+      }}
+    />
+  );
+
+  // Render content for whichever Tool Drawer is active (shared between Desktop Left Drawer & Mobile Bottom Sheet)
+  const renderToolDrawer = (activeTool: StudioToolTab) => {
+    switch (activeTool) {
+      case "edit":
+        return inspectorNode;
+
+      case "media":
+        return (
+          <div className="space-y-3 p-3 text-xs">
+            <button
+              type="button"
+              onClick={() => mediaInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#e6c88a]/60 bg-[#e6c88a]/10 py-3 font-semibold text-[#e6c88a] hover:bg-[#e6c88a]/20"
+            >
+              + Import Photos &amp; Videos
+            </button>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={handleSplitAtPlayhead}
+                className="rounded-lg border border-white/10 bg-white/5 py-2 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]/50"
+              >
+                ✂ Split at Playhead
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleFreezeFrame()}
+                className="rounded-lg border border-white/10 bg-white/5 py-2 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]/50"
+              >
+                ❄ Freeze Frame
+              </button>
+            </div>
+
+            {project.clips.length === 0 ? (
+              <p className="rounded-xl border border-white/10 bg-white/[0.02] p-3 text-center text-[11px] text-slate-400">
+                Upload photos or videos to start editing. Everything processes locally on your
+                device with zero watermarks.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {project.clips.map((clip, i) => {
+                  const isSel = selection.kind === "clip" && selection.id === clip.id;
+                  return (
+                    <div
+                      key={clip.id}
+                      onClick={() => {
+                        setSelection({ kind: "clip", id: clip.id });
+                      }}
+                      className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2 transition ${
+                        isSel
+                          ? "border-[#e6c88a] bg-[#e6c88a]/10"
+                          : "border-white/10 bg-white/[0.03] hover:border-white/25"
+                      }`}
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/10 text-[10px] font-bold text-[#e6c88a]">
+                        {i + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium text-white">{clip.name}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {clip.kind.toUpperCase()}
+                          {clip.speed && clip.speed !== 1 ? ` · ${clip.speed}×` : ""}
+                          {clip.reversed ? " · REV" : ""}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelection({ kind: "clip", id: clip.id });
+                          setMobileSheet("edit");
+                        }}
+                        className="rounded-md bg-white/10 px-2 py-1 text-[10px] text-slate-200"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+
+      case "audio":
+        return (
+          <div className="space-y-3.5 p-3 text-xs">
+            {/* Primary Music */}
+            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-white">Soundtrack / Music</span>
+                <button
+                  type="button"
+                  onClick={() => musicInputRef.current?.click()}
+                  className="rounded-lg bg-[#e6c88a] px-2.5 py-1 text-[10px] font-semibold text-[#0b0d14]"
+                >
+                  {project.music ? "Replace" : "+ Upload Audio"}
+                </button>
+              </div>
+              {project.music && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="truncate text-emerald-300">
+                      ♪ {project.music.name}
+                      {project.music.detectedBpm ? ` (${project.music.detectedBpm} BPM)` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateProject((p) => ({ ...p, music: null }))}
+                      className="text-red-300 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-[10px] text-slate-300">
+                      <span>Music Volume</span>
+                      <span>{Math.round(project.music.volume * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(project.music.volume * 100)}
+                      onChange={(e) =>
+                        updateProject((p) =>
+                          p.music ? { ...p, music: { ...p.music, volume: +e.target.value / 100 } } : p
+                        )
+                      }
+                      className="h-1.5 w-full accent-[#e6c88a]"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-[10px] text-slate-300">
+                      <span>Start Offset</span>
+                      <span>{project.music.startOffset.toFixed(1)}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(1, project.music.duration - 2)}
+                      step={0.5}
+                      value={project.music.startOffset}
+                      onChange={(e) =>
+                        updateProject((p) =>
+                          p.music ? { ...p, music: { ...p.music, startOffset: +e.target.value } } : p
+                        )
+                      }
+                      className="h-1.5 w-full accent-[#e6c88a]"
+                    />
+                  </label>
+                </div>
+              )}
+              <label className="flex items-center gap-2 pt-1 text-[11px] text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={project.keepClipAudio}
+                  onChange={(e) =>
+                    updateProject((p) => ({ ...p, keepClipAudio: e.target.checked }))
+                  }
+                  className="accent-[#e6c88a]"
+                />
+                Keep original video clip audio
+              </label>
+            </div>
+
+            {/* Voiceover & Extra Audio */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => void handleToggleVoiceover()}
+                className={`rounded-xl border py-2.5 px-2 text-[11px] font-semibold transition ${
+                  isRecordingVo
+                    ? "border-red-400 bg-red-600 text-white animate-pulse"
+                    : "border-white/15 bg-white/5 text-white hover:border-[#e6c88a]"
+                }`}
+              >
+                {isRecordingVo ? `■ Stop VO (${voSeconds.toFixed(1)}s)` : "🎙 Record Voiceover"}
+              </button>
+              <button
+                type="button"
+                onClick={() => extraAudioInputRef.current?.click()}
+                className="rounded-xl border border-white/15 bg-white/5 py-2.5 px-2 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]"
+              >
+                + Layer Audio Track
+              </button>
+            </div>
+
+            {/* Built-in Royalty-Free Sound Effects (SFX) */}
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Built-in Sound Effects (Tap + to add at {currentTime.toFixed(1)}s)
+              </div>
+              <div className="space-y-1">
+                {SFX_PRESETS.map((sfx) => (
+                  <div
+                    key={sfx.id}
+                    className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewSfx(sfx.id)}
+                      className="flex items-center gap-2 text-left text-[11px] text-slate-100 hover:text-[#e6c88a]"
+                    >
+                      <span>▶</span>
+                      <span>{sfx.name}</span>
+                      <span className="text-[9px] text-slate-500">{sfx.category}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddSfxToTimeline(sfx.id)}
+                      className="rounded-md bg-[#e6c88a]/20 px-2 py-0.5 text-[10px] font-semibold text-[#e6c88a] hover:bg-[#e6c88a]/35"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+
+      case "text":
+        return (
+          <div className="space-y-3 p-3 text-xs">
+            <button
+              type="button"
+              onClick={() => handleAddTextLayer("luxury-gold")}
+              className="w-full rounded-xl bg-[#e6c88a] py-2.5 font-semibold text-[#0b0d14] hover:opacity-95"
+            >
+              + Add Text at {currentTime.toFixed(1)}s
+            </button>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Quick Text Templates
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {TEXT_STYLE_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handleAddTextLayer(p.id)}
+                    className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2 text-left text-[11px] font-medium text-slate-100 hover:border-[#e6c88a]/60"
+                  >
+                    + {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {(project.textLayers?.length ?? 0) > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Active Text Layers
+                </div>
+                {(project.textLayers ?? []).map((tx) => (
+                  <button
+                    key={tx.id}
+                    type="button"
+                    onClick={() => {
+                      setSelection({ kind: "text", id: tx.id });
+                      setMobileSheet("edit");
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left ${
+                      selection.kind === "text" && selection.id === tx.id
+                        ? "border-[#e6c88a] bg-[#e6c88a]/15 text-white"
+                        : "border-white/10 bg-white/[0.03] text-slate-200"
+                    }`}
+                  >
+                    <span className="truncate">{tx.text}</span>
+                    <span className="ml-2 shrink-0 font-mono text-[10px] text-slate-400">
+                      {tx.startSec.toFixed(1)}s
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Template Built-in Headline Controls */}
+            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="font-semibold text-white">Template Hero Text</span>
+                <input
+                  type="checkbox"
+                  checked={project.showTemplateText !== false}
+                  onChange={(e) =>
+                    updateProject((p) => ({ ...p, showTemplateText: e.target.checked }))
+                  }
+                  className="accent-[#e6c88a]"
+                />
+              </label>
+              {project.showTemplateText !== false && (
+                <div className="space-y-1.5">
+                  <input
+                    type="text"
+                    value={project.text.eyebrow}
+                    onChange={(e) =>
+                      updateProject((p) => ({
+                        ...p,
+                        text: { ...p.text, eyebrow: e.target.value },
+                      }))
+                    }
+                    placeholder="Eyebrow (e.g. BE BEAUTY BAR)"
+                    className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                  />
+                  <input
+                    type="text"
+                    value={project.text.headline}
+                    onChange={(e) =>
+                      updateProject((p) => ({
+                        ...p,
+                        text: { ...p.text, headline: e.target.value },
+                      }))
+                    }
+                    placeholder="Headline"
+                    className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                  />
+                  <input
+                    type="text"
+                    value={project.text.subheadline}
+                    onChange={(e) =>
+                      updateProject((p) => ({
+                        ...p,
+                        text: { ...p.text, subheadline: e.target.value },
+                      }))
+                    }
+                    placeholder="Subheadline"
+                    className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={project.text.priceBadge}
+                      onChange={(e) =>
+                        updateProject((p) => ({
+                          ...p,
+                          text: { ...p.text, priceBadge: e.target.value },
+                        }))
+                      }
+                      placeholder="Price (e.g. £45)"
+                      className="rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                    />
+                    <input
+                      type="text"
+                      value={project.text.ctaText}
+                      onChange={(e) =>
+                        updateProject((p) => ({
+                          ...p,
+                          text: { ...p.text, ctaText: e.target.value },
+                        }))
+                      }
+                      placeholder="CTA line"
+                      className="rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+
+      case "captions":
+        return (
+          <div className="space-y-3 p-3 text-xs">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={handleToggleSpeechCaptions}
+                className={`rounded-xl border py-2 px-2 text-[11px] font-semibold ${
+                  isDictating
+                    ? "border-red-400 bg-red-600 text-white animate-pulse"
+                    : "border-[#e6c88a]/50 bg-[#e6c88a]/15 text-[#e6c88a]"
+                }`}
+              >
+                {isDictating ? "■ Stop Dictation" : "🎙 Dictate Captions"}
+              </button>
+              <button
+                type="button"
+                onClick={() => srtInputRef.current?.click()}
+                className="rounded-xl border border-white/15 bg-white/5 py-2 px-2 text-[11px] text-slate-200 hover:border-[#e6c88a]"
+              >
+                ↑ Import .SRT
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Auto-Time Script into Karaoke Captions
+              </label>
+              <textarea
+                rows={4}
+                value={captionScript}
+                onChange={(e) => setCaptionScript(e.target.value)}
+                placeholder={"Paste lines or speak into mic...\nEach line becomes a synced caption block."}
+                className="w-full rounded-xl border border-white/15 bg-[#121622] p-2.5 text-xs text-white placeholder:text-slate-500"
+              />
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleGenerateCaptionsFromScript}
+                  className="flex-1 rounded-xl bg-[#e6c88a] py-2 font-semibold text-[#0b0d14]"
+                >
+                  Generate Timed Captions
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportSrt}
+                  className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-[11px] text-slate-200"
+                >
+                  ↓ .SRT
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case "stickers":
+        return (
+          <div className="space-y-3 p-3 text-xs">
+            <button
+              type="button"
+              onClick={() => stickerImgInputRef.current?.click()}
+              className="w-full rounded-xl border border-dashed border-[#e6c88a]/50 bg-[#e6c88a]/10 py-2 font-semibold text-[#e6c88a]"
+            >
+              + Upload Custom PNG Sticker
+            </button>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Luxury Badges
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {BADGE_STICKERS.map((b) => (
+                  <button
+                    key={b.text}
+                    type="button"
+                    onClick={() =>
+                      handleAddSticker("badge", b.text, { bgColor: b.bg, color: b.fg })
+                    }
+                    className="rounded-lg border border-white/15 py-1.5 text-[10px] font-bold tracking-wider transition hover:scale-[1.02]"
+                    style={{ backgroundColor: b.bg, color: b.fg }}
+                  >
+                    {b.text}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Beauty &amp; Accent Stickers
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {EMOJI_STICKERS.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => handleAddSticker("emoji", em)}
+                    className="flex h-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-2xl hover:border-[#e6c88a]/60 hover:bg-white/10"
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+
+      case "overlay":
+        return (
+          <div className="space-y-3 p-3 text-xs">
+            <button
+              type="button"
+              onClick={() => overlayInputRef.current?.click()}
+              className="w-full rounded-xl bg-[#e6c88a] py-2.5 font-semibold text-[#0b0d14]"
+            >
+              + Add Photo / Video Overlay (PIP)
+            </button>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Layer videos or images over your main track with Circle/Heart/Rounded Masks, Blend
+              Modes (Screen, Overlay, Multiply), and real Green-Screen Chroma Key.
+            </p>
+            {(project.overlays ?? []).map((ov) => (
+              <button
+                key={ov.id}
+                type="button"
+                onClick={() => {
+                  setSelection({ kind: "overlay", id: ov.id });
+                  setMobileSheet("edit");
+                }}
+                className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left ${
+                  selection.kind === "overlay" && selection.id === ov.id
+                    ? "border-[#e6c88a] bg-[#e6c88a]/15 text-white"
+                    : "border-white/10 bg-white/[0.03] text-slate-200"
+                }`}
+              >
+                <span className="truncate">{ov.name}</span>
+                <span className="text-[10px] text-cyan-300">
+                  {ov.chromaKey?.enabled ? "Chroma" : ov.blendMode}
+                </span>
+              </button>
+            ))}
+          </div>
+        );
+
+      case "effects":
+        return (
+          <div className="space-y-3 p-3 text-xs">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Tap to add timed Video Effect at {currentTime.toFixed(1)}s
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {VIDEO_EFFECT_LIBRARY.map((fx) => (
+                <button
+                  key={fx.type}
+                  type="button"
+                  onClick={() => handleAddVideoEffect(fx.type, fx.name)}
+                  className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 text-left hover:border-[#e6c88a]/60 hover:bg-white/10"
+                >
+                  <div className="font-semibold text-white">{fx.name}</div>
+                  <div className="text-[10px] text-violet-300/80">{fx.tag}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+
+      case "filters":
+        return (
+          <div className="space-y-3 p-3 text-xs">
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-slate-300">Filter Intensity</span>
+                <span className="font-mono text-[#e6c88a]">
+                  {Math.round((project.filterIntensity ?? 1) * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round((project.filterIntensity ?? 1) * 100)}
+                onChange={(e) =>
+                  updateProject((p) => ({ ...p, filterIntensity: +e.target.value / 100 }))
+                }
+                className="h-1.5 w-full accent-[#e6c88a]"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {FILTER_OPTIONS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => updateProject((p) => ({ ...p, colorGrade: f.id }))}
+                  className={`rounded-xl border px-2.5 py-2 text-left text-[11px] font-medium transition ${
+                    project.colorGrade === f.id
+                      ? "border-[#e6c88a] bg-[#e6c88a]/20 text-[#e6c88a]"
+                      : "border-white/10 bg-white/[0.03] text-slate-200 hover:border-white/25"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+
+      case "adjust":
+        return (
+          <div className="space-y-2.5 p-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Color Adjustments
+              </span>
+              <button
+                type="button"
+                onClick={() => updateProject((p) => ({ ...p, adjustments: {} }))}
+                className="text-[11px] text-[#e6c88a] hover:underline"
+              >
+                Reset All
+              </button>
+            </div>
+            {ADJUST_SLIDERS.map((s) => {
+              const val = project.adjustments?.[s.key] ?? 0;
+              return (
+                <label key={s.key} className="block space-y-1">
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-slate-300">{s.label}</span>
+                    <span className="font-mono text-[#e6c88a]">{val}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={s.min}
+                    max={s.max}
+                    value={val}
+                    onChange={(e) =>
+                      updateProject((p) => ({
+                        ...p,
+                        adjustments: { ...(p.adjustments ?? {}), [s.key]: +e.target.value },
+                      }))
+                    }
+                    className="h-1.5 w-full accent-[#e6c88a]"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        );
+
+      case "canvas":
+        return (
+          <div className="space-y-3.5 p-3 text-xs">
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Aspect Ratio
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: "9:16", label: "9:16 Reels / TikTok" },
+                    { id: "16:9", label: "16:9 YouTube" },
+                    { id: "1:1", label: "1:1 Square" },
+                    { id: "4:5", label: "4:5 IG Portrait" },
+                  ] as { id: AspectRatio; label: string }[]
+                ).map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => updateProject((p) => ({ ...p, aspectRatio: r.id }))}
+                    className={`rounded-xl border py-2 px-2 text-[11px] font-medium ${
+                      (project.aspectRatio ?? "9:16") === r.id
+                        ? "border-[#e6c88a] bg-[#e6c88a]/20 text-[#e6c88a]"
+                        : "border-white/10 bg-white/[0.03] text-slate-200"
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Frame Rate
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([24, 30, 60] as ExportFps[]).map((fps) => (
+                  <button
+                    key={fps}
+                    type="button"
+                    onClick={() => updateProject((p) => ({ ...p, fps }))}
+                    className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                      (project.fps ?? 30) === fps
+                        ? "bg-[#e6c88a] text-[#0b0d14]"
+                        : "bg-white/5 text-slate-300"
+                    }`}
+                  >
+                    {fps} fps
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Canvas Background (Fit / Scaled)
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: "blur", label: "Blur Video" },
+                    { id: "color", label: "Solid" },
+                    { id: "gradient", label: "Gradient" },
+                  ] as { id: CanvasBgMode; label: string }[]
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => updateProject((p) => ({ ...p, canvasBgMode: m.id }))}
+                    className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                      (project.canvasBgMode ?? "blur") === m.id
+                        ? "bg-[#e6c88a] text-[#0b0d14]"
+                        : "bg-white/5 text-slate-300"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center justify-between pt-1 text-[11px] text-slate-300">
+                <span>Background Colour</span>
+                <input
+                  type="color"
+                  value={project.canvasBgColor || project.branding.backgroundColor}
+                  onChange={(e) =>
+                    updateProject((p) => ({ ...p, canvasBgColor: e.target.value }))
+                  }
+                  className="h-7 w-10 cursor-pointer rounded border-0 bg-transparent"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Timeline Pacing Mode
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: "auto", label: "Auto Pacing" },
+                    { id: "beat-sync", label: "Beat Sync" },
+                    { id: "match-music", label: "Match Music" },
+                    { id: "custom", label: "Custom Length" },
+                  ] as { id: TimingMode; label: string }[]
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      updateProject((p) => ({
+                        ...p,
+                        timingMode: m.id,
+                        useManualTimeline: false,
+                      }))
+                    }
+                    className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                      !project.useManualTimeline && project.timingMode === m.id
+                        ? "bg-[#e6c88a] text-[#0b0d14]"
+                        : "bg-white/5 text-slate-300"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              {project.useManualTimeline && (
+                <p className="text-[10px] text-[#e6c88a]">
+                  Manual per-clip timing active (click any mode above to switch back to auto).
+                </p>
+              )}
+              {!project.useManualTimeline && project.timingMode === "custom" && (
+                <label className="block space-y-1 pt-1">
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-slate-300">Total Duration</span>
+                    <span className="font-mono text-[#e6c88a]">{project.durationSec}s</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={60}
+                    value={project.durationSec}
+                    onChange={(e) =>
+                      updateProject((p) => ({ ...p, durationSec: +e.target.value }))
+                    }
+                    className="h-1.5 w-full accent-[#e6c88a]"
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        );
+
+      case "templates":
+        return (
+          <div className="space-y-3 p-3 text-xs">
+            <div className="grid grid-cols-1 gap-2">
+              {STUDIO_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() =>
+                    updateProject((p) => applyTemplateToProject(p, tpl.id as TemplateId))
+                  }
+                  className={`rounded-xl border p-2.5 text-left transition ${
+                    project.templateId === tpl.id
+                      ? "border-[#e6c88a] bg-[#e6c88a]/15"
+                      : "border-white/10 bg-white/[0.03] hover:border-white/25"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-white">{tpl.name}</span>
+                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] text-[#e6c88a]">
+                      {tpl.badge}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-400">{tpl.tagline}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Default Transition Between Clips
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {TRANSITION_OPTIONS.map((tr) => (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    onClick={() => updateProject((p) => ({ ...p, transition: tr.id }))}
+                    className={`rounded-md px-1.5 py-1 text-[10px] truncate ${
+                      project.transition === tr.id
+                        ? "bg-[#e6c88a] text-black font-semibold"
+                        : "bg-white/5 text-slate-300"
+                    }`}
+                  >
+                    {tr.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Camera Motion Intensity
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(["subtle", "cinematic", "dynamic"] as MotionIntensity[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => updateProject((p) => ({ ...p, motionIntensity: m }))}
+                    className={`rounded-lg py-1.5 text-[11px] capitalize ${
+                      project.motionIntensity === m
+                        ? "bg-[#e6c88a] text-black font-semibold"
+                        : "bg-white/5 text-slate-300"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-1">
+              <label className="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer">
+                <span>Editorial Frame Border</span>
+                <input
+                  type="checkbox"
+                  checked={project.branding.showFrameBorder}
+                  onChange={(e) =>
+                    updateProject((p) => ({
+                      ...p,
+                      branding: { ...p.branding, showFrameBorder: e.target.checked },
+                    }))
+                  }
+                  className="accent-[#e6c88a]"
+                />
+              </label>
+              <label className="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer">
+                <span>Gold Shimmer Bokeh</span>
+                <input
+                  type="checkbox"
+                  checked={project.branding.showShimmer}
+                  onChange={(e) =>
+                    updateProject((p) => ({
+                      ...p,
+                      branding: { ...p.branding, showShimmer: e.target.checked },
+                    }))
+                  }
+                  className="accent-[#e6c88a]"
+                />
+              </label>
+              <label className="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer">
+                <span>Branded Outro Card</span>
+                <input
+                  type="checkbox"
+                  checked={project.branding.showOutroCard}
+                  onChange={(e) =>
+                    updateProject((p) => ({
+                      ...p,
+                      branding: { ...p.branding, showOutroCard: e.target.checked },
+                    }))
+                  }
+                  className="accent-[#e6c88a]"
+                />
+              </label>
+            </div>
+          </div>
+        );
+
+      case "brand":
+        return (
+          <div className="space-y-3 p-3 text-xs">
+            {services.length > 0 && (
+              <label className="block space-y-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Fill From Salon Treatment
+                </span>
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const svc = services.find((s) => s.id === e.target.value);
+                    if (!svc) return;
+                    updateProject((p) => ({
+                      ...p,
+                      text: {
+                        ...p.text,
+                        headline: svc.name,
+                        subheadline: `${svc.category} · ${svc.durationMin} mins`,
+                        priceBadge: svc.price > 0 ? `£${svc.price.toFixed(0)}` : "",
+                      },
+                    }));
+                  }}
+                  className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-2 text-[11px] text-white"
+                >
+                  <option value="">Choose a Be Beauty Bar service…</option>
+                  {services.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} (£{s.price})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Brand Identity
+              </div>
+              <input
+                type="text"
+                value={project.branding.brandName}
+                onChange={(e) =>
+                  updateProject((p) => ({
+                    ...p,
+                    branding: { ...p.branding, brandName: e.target.value },
+                  }))
+                }
+                placeholder="Brand Name"
+                className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+              />
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="text"
+                  value={project.branding.handle}
+                  onChange={(e) =>
+                    updateProject((p) => ({
+                      ...p,
+                      branding: { ...p.branding, handle: e.target.value },
+                    }))
+                  }
+                  placeholder="@handle"
+                  className="rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                />
+                <input
+                  type="text"
+                  value={project.branding.bookingUrl}
+                  onChange={(e) =>
+                    updateProject((p) => ({
+                      ...p,
+                      branding: { ...p.branding, bookingUrl: e.target.value },
+                    }))
+                  }
+                  placeholder="bbbar.co.uk"
+                  className="rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Luxury Colour Palettes
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {LUXURY_PALETTES.map((pal) => (
+                  <button
+                    key={pal.id}
+                    type="button"
+                    onClick={() =>
+                      updateProject((p) => ({
+                        ...p,
+                        branding: {
+                          ...p.branding,
+                          accentColor: pal.accentColor,
+                          backgroundColor: pal.backgroundColor,
+                          textColor: pal.textColor,
+                        },
+                      }))
+                    }
+                    className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1.5 text-[10px] text-slate-200 hover:border-[#e6c88a]"
+                  >
+                    <span
+                      className="h-3.5 w-3.5 rounded-full border border-white/30"
+                      style={{ backgroundColor: pal.accentColor }}
+                    />
+                    <span className="truncate">{pal.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-white">Salon Logo</span>
+                <button
+                  type="button"
+                  onClick={() => logoInputRef.current?.click()}
+                  className="rounded-lg bg-[#e6c88a]/20 px-2.5 py-1 text-[10px] font-semibold text-[#e6c88a]"
+                >
+                  {project.logo ? "Change" : "+ Upload PNG"}
+                </button>
+              </div>
+              {project.logo && (
+                <div className="grid grid-cols-3 gap-1">
+                  {(["top", "bottom", "watermark", "endcard", "hidden"] as LogoPosition[]).map(
+                    (pos) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() =>
+                          updateProject((p) => ({
+                            ...p,
+                            branding: { ...p.branding, logoPosition: pos },
+                          }))
+                        }
+                        className={`rounded py-1 text-[10px] capitalize ${
+                          project.branding.logoPosition === pos
+                            ? "bg-[#e6c88a] text-black font-semibold"
+                            : "bg-white/5 text-slate-300"
+                        }`}
+                      >
+                        {pos}
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  await saveBrandKit(project.branding, project.logo);
+                  showToast("ok", "Brand Kit saved as your default.");
+                }}
+                className="w-full rounded-lg border border-white/15 bg-white/5 py-1.5 text-[11px] text-slate-200 hover:border-[#e6c88a]"
+              >
+                Save as Default Brand Kit
+              </button>
+            </div>
+          </div>
+        );
+
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#090b10] text-[#f1f4f8] select-none">
+      {/* Hidden file inputs */}
+      <input
+        ref={mediaInputRef}
+        type="file"
+        multiple
+        accept="image/*,video/*"
+        className="hidden"
+        onChange={(e) => {
+          void handleAddMediaFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={overlayInputRef}
+        type="file"
+        accept="image/*,video/*"
+        className="hidden"
+        onChange={(e) => {
+          void handleAddOverlayFile(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={stickerImgInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          void handleUploadStickerImage(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={musicInputRef}
+        type="file"
+        accept="audio/*"
+        className="hidden"
+        onChange={(e) => {
+          void handleUploadMusic(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={extraAudioInputRef}
+        type="file"
+        accept="audio/*"
+        className="hidden"
+        onChange={(e) => {
+          void handleUploadExtraAudio(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={logoInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          void handleUploadLogo(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={srtInputRef}
+        type="file"
+        accept=".srt,text/plain"
+        className="hidden"
+        onChange={(e) => {
+          void handleImportSrt(e.target.files);
+          e.target.value = "";
+        }}
+      />
+
+      {/* ── TOP HEADER BAR (46px) ───────────────────────────────────────────── */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#10131c] px-2 sm:px-3">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={handleBackToAdmin}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs font-medium text-slate-100 hover:border-[#e6c88a]/60 hover:text-white touch-manipulation"
+            title="Return to Admin Dashboard"
+          >
+            <span>←</span>
+            <span>{isPopout ? "Back" : "Admin"}</span>
+          </button>
+
+          <input
+            type="text"
+            aria-label="Project name"
+            value={project.name}
+            onChange={(e) =>
+              setProject((p) => ({ ...p, name: e.target.value, updatedAt: Date.now() }))
+            }
+            className="min-w-0 w-28 sm:w-44 rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs sm:text-sm font-semibold text-white hover:border-white/15 focus:border-[#e6c88a] focus:bg-[#171b28] focus:outline-none truncate"
+          />
+
+          <button
+            type="button"
+            onClick={() => openTool("canvas")}
+            className="hidden sm:inline-flex items-center rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[11px] font-mono text-[#e6c88a] hover:border-[#e6c88a]"
+            title="Change Aspect Ratio & FPS"
+          >
+            {project.aspectRatio ?? "9:16"} · {project.fps ?? 30}fps
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={undoStack.length === 0}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs text-slate-200 disabled:opacity-30 hover:border-white/25"
+            title="Undo (Ctrl+Z)"
+            aria-label="Undo"
+          >
+            ↶
+          </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={redoStack.length === 0}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs text-slate-200 disabled:opacity-30 hover:border-white/25"
+            title="Redo (Ctrl+Shift+Z)"
+            aria-label="Redo"
+          >
+            ↷
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowLibraryModal(true)}
+            className="hidden md:inline-flex h-8 items-center rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs text-slate-200 hover:border-white/25"
+          >
+            Projects ({savedProjects.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSaveProject()}
+            disabled={savingProject}
+            className="inline-flex h-8 items-center rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs text-slate-200 hover:border-white/25 disabled:opacity-50"
+          >
+            {savingProject ? "…" : "Save"}
+          </button>
+
+          {!isPopout && (
+            <button
+              type="button"
+              onClick={handleOpenInNewWindow}
+              className="hidden sm:inline-flex h-8 items-center rounded-lg border border-white/10 bg-white/5 px-2 text-xs text-slate-200 hover:border-[#e6c88a]"
+              title="Open Studio in a dedicated browser window"
+              aria-label="Open Studio in new window"
+            >
+              ↗
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowExportModal(true)}
+            className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#e6c88a] px-3 text-xs font-bold text-[#0b0d14] shadow hover:opacity-95 touch-manipulation"
+          >
+            Export
+          </button>
+        </div>
+      </header>
+
+      {/* Toast Notification */}
+      {notice && (
+        <div
+          className={`pointer-events-none fixed left-1/2 top-14 z-[70] -translate-x-1/2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-xl backdrop-blur-md ${
+            notice.type === "error"
+              ? "border-red-400/50 bg-red-950/90 text-red-100"
+              : notice.type === "ok"
+              ? "border-emerald-400/50 bg-emerald-950/90 text-emerald-100"
+              : "border-[#e6c88a]/50 bg-[#141824]/95 text-[#f5e3be]"
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
+
+      {/* ── DESKTOP CAPCUT WORKSPACE (lg+) ──────────────────────────────────── */}
+      {isDesktop ? (
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+        <div className="grid flex-1 min-h-0 grid-cols-[66px_300px_minmax(0,1fr)_305px] overflow-hidden">
+          {/* Left Icon Rail */}
+          <aside className="flex flex-col items-center gap-1 overflow-y-auto border-r border-white/10 bg-[#0d1018] py-2 px-1">
+            {DOCK_TOOLS.filter((t) => t.id !== "edit").map((tool) => {
+              const active = desktopTool === tool.id;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  onClick={() => setDesktopTool(tool.id)}
+                  className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl py-2 transition ${
+                    active
+                      ? "bg-[#e6c88a]/20 text-[#e6c88a]"
+                      : "text-slate-400 hover:bg-white/5 hover:text-slate-100"
+                  }`}
+                >
+                  <span className="text-sm leading-none">{tool.icon}</span>
+                  <span className="text-[10px] font-medium leading-tight">{tool.label}</span>
+                </button>
+              );
+            })}
+          </aside>
+
+          {/* Left Active Tool Drawer */}
+          <section className="flex min-h-0 flex-col border-r border-white/10 bg-[#10131c]">
+            <div className="flex items-center justify-between border-b border-white/10 px-3 py-2 shrink-0">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                {DOCK_TOOLS.find((t) => t.id === desktopTool)?.label ?? "Media"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowLibraryModal(true)}
+                className="text-[10px] text-[#e6c88a] hover:underline"
+              >
+                Library &amp; Presets
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">{renderToolDrawer(desktopTool)}</div>
+          </section>
+
+          {/* Center Always-Visible Preview Stage + Transport */}
+          <section className="flex min-h-0 flex-col bg-[#080a0f]">
+            <div className="flex-1 min-h-0">
+              <StudioCanvas
+                ref={canvasHandleRef}
+                project={project}
+                currentTime={currentTime}
+                isPlaying={isPlaying}
+                isMuted={isMuted}
+                selection={selection}
+                onTimeChange={setCurrentTime}
+                onPlayingChange={setIsPlaying}
+                onMoveLayer={handleMoveLayerOnCanvas}
+              />
+            </div>
+
+            {/* Desktop Transport Bar */}
+            <div className="flex h-11 shrink-0 items-center justify-between border-t border-white/10 bg-[#10131c] px-4">
+              <div className="flex items-center gap-2 font-mono text-xs text-slate-300">
+                <span className="text-white">{currentTime.toFixed(2)}s</span>
+                <span className="text-slate-600">/</span>
+                <span>{timeline.totalDurationSec.toFixed(2)}s</span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setCurrentTime((t) => Math.max(0, t - 1 / (project.fps ?? 30)));
+                  }}
+                  className="rounded-lg bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10"
+                  title="Previous frame"
+                >
+                  ◀|
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPlaying((p) => !p)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#e6c88a] text-[#0b0d14] hover:opacity-90"
+                  title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+                >
+                  {isPlaying ? "❚❚" : "▶"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setCurrentTime((t) =>
+                      Math.min(timeline.totalDurationSec, t + 1 / (project.fps ?? 30))
+                    );
+                  }}
+                  className="rounded-lg bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10"
+                  title="Next frame"
+                >
+                  |▶
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsMuted((m) => !m)}
+                  className="ml-2 rounded-lg bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10"
+                  title={isMuted ? "Unmute" : "Mute"}
+                >
+                  {isMuted ? "🔇" : "🔊"}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleSplitAtPlayhead}
+                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]"
+                >
+                  ✂ Split
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleFreezeFrame()}
+                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]"
+                >
+                  ❄ Freeze
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFullscreenPreview(true)}
+                  className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:border-[#e6c88a]"
+                  title="Fullscreen preview"
+                >
+                  ⛶
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Right Contextual Inspector */}
+          <aside className="flex min-h-0 flex-col border-l border-white/10 bg-[#10131c]">
+            <div className="border-b border-white/10 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-200 shrink-0">
+              Inspector
+            </div>
+            <div className="flex-1 overflow-y-auto">{inspectorNode}</div>
+          </aside>
+        </div>
+
+        {/* Bottom Full-Width Multi-Track Timeline */}
+        <div className="h-[225px] shrink-0">
+          <StudioTimeline
+            project={project}
+            currentTime={currentTime}
+            selection={selection}
+            zoomPxPerSec={zoomPxPerSec}
+            onZoomChange={setZoomPxPerSec}
+            onSeek={(s) => {
+              setIsPlaying(false);
+              setCurrentTime(s);
+            }}
+            onSelect={handleSelectOnTimeline}
+            onSelectTransitionForClip={handleSelectTransitionForClip}
+            onAddMediaClick={() => mediaInputRef.current?.click()}
+          />
+        </div>
+      </div>
+      ) : (
+      /* ── MOBILE CAPCUT WORKSPACE (< lg): PREVIEW ALWAYS LOCKED ON TOP ────── */
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+        {/* Top ~40% Permanently Visible Video Preview */}
+        <div className="h-[38dvh] shrink-0 bg-[#07090d]">
+          <StudioCanvas
+            ref={canvasHandleRef}
+            project={project}
+            currentTime={currentTime}
+            isPlaying={isPlaying}
+            isMuted={isMuted}
+            selection={selection}
+            onTimeChange={setCurrentTime}
+            onPlayingChange={setIsPlaying}
+            onMoveLayer={handleMoveLayerOnCanvas}
+          />
+        </div>
+
+        {/* Compact Mobile Transport Bar */}
+        <div className="flex h-10 shrink-0 items-center justify-between border-y border-white/10 bg-[#10131c] px-2.5">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsPlaying((p) => !p)}
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-[#e6c88a] text-xs text-[#0b0d14] touch-manipulation"
+              aria-label={isPlaying ? "Pause" : "Play"}
+            >
+              {isPlaying ? "❚❚" : "▶"}
+            </button>
+            <span className="font-mono text-[11px] text-white">
+              {currentTime.toFixed(1)}s
+              <span className="text-slate-500"> / {timeline.totalDurationSec.toFixed(1)}s</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleSplitAtPlayhead}
+              className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-medium text-slate-100 touch-manipulation"
+            >
+              ✂ Split
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsMuted((m) => !m)}
+              className="rounded-md border border-white/15 bg-white/5 px-1.5 py-1 text-[11px] text-slate-200 touch-manipulation"
+              aria-label={isMuted ? "Unmute" : "Mute"}
+            >
+              {isMuted ? "🔇" : "🔊"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowLibraryModal(true)}
+              className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[10px] text-slate-200 touch-manipulation"
+            >
+              Library
+            </button>
+            <button
+              type="button"
+              onClick={() => setFullscreenPreview(true)}
+              className="rounded-md border border-white/15 bg-white/5 px-1.5 py-1 text-[11px] text-slate-200 touch-manipulation"
+              aria-label="Fullscreen preview"
+            >
+              ⛶
+            </button>
+          </div>
+        </div>
+
+        {/* Lower Pane: Either Multi-Track Timeline OR Active CapCut Tool Panel */}
+        <div className="flex-1 min-h-0 overflow-hidden bg-[#0e1119]">
+          {mobileSheet === "timeline" ? (
+            <StudioTimeline
+              project={project}
+              currentTime={currentTime}
+              selection={selection}
+              zoomPxPerSec={zoomPxPerSec}
+              onZoomChange={setZoomPxPerSec}
+              onSeek={(s) => {
+                setIsPlaying(false);
+                setCurrentTime(s);
+              }}
+              onSelect={(target) => {
+                setSelection(target);
+              }}
+              onSelectTransitionForClip={handleSelectTransitionForClip}
+              onAddMediaClick={() => mediaInputRef.current?.click()}
+            />
+          ) : (
+            <div className="flex h-full flex-col">
+              <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/10 bg-[#131724] px-3">
+                <button
+                  type="button"
+                  onClick={() => setMobileSheet("timeline")}
+                  className="text-xs font-medium text-[#e6c88a]"
+                >
+                  ← Timeline
+                </button>
+                <span className="text-xs font-semibold text-white">
+                  {DOCK_TOOLS.find((t) => t.id === mobileSheet)?.label ?? "Tool"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileSheet("timeline")}
+                  className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] text-slate-200"
+                >
+                  Done
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto">{renderToolDrawer(mobileSheet)}</div>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom CapCut Icon Dock */}
+        <nav className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-white/10 bg-[#0d1018] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+          {DOCK_TOOLS.map((tool) => {
+            const active = mobileSheet === tool.id;
+            return (
+              <button
+                key={tool.id}
+                type="button"
+                onClick={() => openTool(tool.id)}
+                className={`flex min-w-[54px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 touch-manipulation transition ${
+                  active
+                    ? "bg-[#e6c88a] text-[#0b0d14] font-semibold"
+                    : "text-slate-300 hover:bg-white/5"
+                }`}
+              >
+                <span className="text-sm leading-none">{tool.icon}</span>
+                <span className="text-[10px] leading-tight whitespace-nowrap">{tool.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+      )}
+
+      {/* ── FULLSCREEN PREVIEW MODAL ────────────────────────────────────────── */}
+      {fullscreenPreview && (
+        <div className="fixed inset-0 z-[80] flex flex-col bg-black/95 p-3">
+          <div className="flex items-center justify-between pb-2">
+            <span className="font-mono text-xs text-slate-300">
+              {currentTime.toFixed(1)}s / {timeline.totalDurationSec.toFixed(1)}s
+            </span>
+            <button
+              type="button"
+              onClick={() => setFullscreenPreview(false)}
+              className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Close Fullscreen ✕
+            </button>
+          </div>
+          <div className="flex-1 min-h-0">
+            <StudioCanvas
+              project={project}
+              currentTime={currentTime}
+              isPlaying={isPlaying}
+              isMuted={isMuted}
+              selection={{ kind: "none" }}
+              onTimeChange={setCurrentTime}
+              onPlayingChange={setIsPlaying}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* ── EXPORT MODAL ────────────────────────────────────────────────────── */}
+      {showExportModal && (
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#121622] p-5 text-xs text-slate-100 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h2 className="font-serif text-lg font-semibold text-white">Export Video (MP4)</h2>
+              <button
+                type="button"
+                onClick={() => !isExporting && setShowExportModal(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            {exportCaps && (
+              <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/30 p-2.5 text-[11px] text-emerald-200">
+                {exportCaps.summary}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <span className="text-[11px] text-slate-400">
+                  Resolution ({project.aspectRatio ?? "9:16"})
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["1080p", "720p"] as const).map((r) => {
+                    const [w, h] = getDimensionsForAspect(project.aspectRatio ?? "9:16", r);
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => setExportRes(r)}
+                        className={`rounded-xl border py-2 text-center font-medium ${
+                          exportRes === r
+                            ? "border-[#e6c88a] bg-[#e6c88a]/20 text-[#e6c88a]"
+                            : "border-white/10 bg-white/5 text-slate-300"
+                        }`}
+                      >
+                        <div>{r.toUpperCase()}</div>
+                        <div className="text-[10px] opacity-75">
+                          {w}×{h}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <span className="text-[11px] text-slate-400">Frame Rate</span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {([24, 30, 60] as ExportFps[]).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => updateProject((p) => ({ ...p, fps: f }))}
+                        className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                          (project.fps ?? 30) === f
+                            ? "bg-[#e6c88a] text-black"
+                            : "bg-white/5 text-slate-300"
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[11px] text-slate-400">Bitrate / Quality</span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(["standard", "high", "ultra"] as ExportQuality[]).map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => setExportQuality(q)}
+                        className={`rounded-lg py-1.5 text-[10px] capitalize font-medium ${
+                          exportQuality === q
+                            ? "bg-[#e6c88a] text-black"
+                            : "bg-white/5 text-slate-300"
+                        }`}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {isExporting && exportProgress && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-slate-300">{exportProgress.message}</span>
+                  <span className="font-mono text-[#e6c88a]">{exportProgress.percent}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full bg-[#e6c88a] transition-all"
+                    style={{ width: `${exportProgress.percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {exportResult && exportResultUrl && (
+              <div className="space-y-2 rounded-xl border border-[#e6c88a]/40 bg-[#e6c88a]/10 p-3">
+                <div className="font-semibold text-[#e6c88a]">
+                  Ready · {exportResult.width}×{exportResult.height} ·{" "}
+                  {(exportResult.blob.size / (1024 * 1024)).toFixed(1)} MB
+                </div>
+                {exportResult.warning && (
+                  <p className="text-[10px] text-amber-200/90">{exportResult.warning}</p>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadExport}
+                    className="flex-1 rounded-xl bg-[#e6c88a] py-2 font-bold text-[#0b0d14]"
+                  >
+                    Download {exportResult.fileExtension.toUpperCase()}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleShareExport()}
+                    className="rounded-xl border border-white/20 bg-white/10 px-3 py-2 font-medium text-white"
+                  >
+                    Share
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-1">
+              {isExporting ? (
+                <button
+                  type="button"
+                  onClick={() => exportAbortRef.current?.abort()}
+                  className="w-full rounded-xl border border-red-400/50 bg-red-500/20 py-2.5 font-semibold text-red-200"
+                >
+                  Cancel Export
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleStartExport()}
+                  className="w-full rounded-xl bg-[#e6c88a] py-2.5 font-bold text-[#0b0d14] hover:opacity-95"
+                >
+                  {exportResult ? "Re-Export Video" : "Start Export"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── SAVED PROJECTS & PRESETS MODAL ──────────────────────────────────── */}
+      {showLibraryModal && (
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[82dvh] w-full max-w-lg flex-col rounded-2xl border border-white/15 bg-[#121622] p-5 text-xs text-slate-100 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h2 className="font-serif text-lg font-semibold text-white">
+                Projects &amp; Reusable Presets
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowLibraryModal(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="mt-3 flex-1 space-y-4 overflow-y-auto pr-1">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProject(
+                      createDefaultProject({
+                        brandName: businessName || "Be Beauty Bar",
+                        handle: instagramHandle || "@bebeautybar",
+                      })
+                    );
+                    setCurrentTime(0);
+                    setSelection({ kind: "none" });
+                    setShowLibraryModal(false);
+                  }}
+                  className="flex-1 rounded-xl border border-white/15 bg-white/5 py-2 font-medium text-white hover:border-[#e6c88a]"
+                >
+                  + New Blank Project
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveProject()}
+                  className="flex-1 rounded-xl bg-[#e6c88a] py-2 font-bold text-[#0b0d14]"
+                >
+                  Save Current Project
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Saved Projects (On This Device)
+                </div>
+                {savedProjects.length === 0 ? (
+                  <p className="text-slate-500">No saved projects yet.</p>
+                ) : (
+                  savedProjects.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleLoadSavedProject(p.id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate font-semibold text-white">{p.name}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {p.clipCount} clips · {p.durationSec}s
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deleteSavedProject(p.id);
+                          await refreshLibrary();
+                        }}
+                        className="ml-2 text-red-300 hover:underline"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Custom Style Presets
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={presetNameInput}
+                    onChange={(e) => setPresetNameInput(e.target.value)}
+                    placeholder="Preset name (e.g. Lash Reel Look)"
+                    className="flex-1 rounded-lg border border-white/15 bg-[#0b0d14] px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSavePreset()}
+                    className="rounded-lg bg-[#e6c88a]/20 px-3 py-1.5 font-semibold text-[#e6c88a]"
+                  >
+                    Save Preset
+                  </button>
+                </div>
+                {savedPresets.map((pr) => (
+                  <div
+                    key={pr.id}
+                    className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateProject((prev) => ({
+                          ...prev,
+                          templateId: pr.templateId,
+                          transition: pr.transition,
+                          motionIntensity: pr.motionIntensity,
+                          colorGrade: pr.colorGrade,
+                          timingMode: pr.timingMode,
+                          durationSec: pr.durationSec,
+                          branding: { ...prev.branding, ...pr.branding },
+                        }));
+                        setShowLibraryModal(false);
+                        showToast("ok", `Applied preset "${pr.name}".`);
+                      }}
+                      className="text-left font-medium text-white hover:text-[#e6c88a]"
+                    >
+                      {pr.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteTemplatePreset(pr.id);
+                        await refreshLibrary();
+                      }}
+                      className="text-red-300 hover:underline"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

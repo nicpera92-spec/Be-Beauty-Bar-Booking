@@ -6,6 +6,24 @@ export type TemplateId =
   | "service-spotlight"
   | "rose-glow";
 
+export type AspectRatio = "9:16" | "16:9" | "1:1" | "4:5";
+
+export type ExportFps = 24 | 30 | 60;
+
+export type ExportQuality = "standard" | "high" | "ultra";
+
+export type CanvasBgMode = "blur" | "color" | "gradient";
+
+export type BlendMode =
+  | "source-over"
+  | "screen"
+  | "multiply"
+  | "overlay"
+  | "lighten"
+  | "darken"
+  | "soft-light"
+  | "hard-light";
+
 export type MotionStyle =
   | "auto"
   | "zoom-in"
@@ -16,25 +34,169 @@ export type MotionStyle =
 
 export type MotionIntensity = "subtle" | "cinematic" | "dynamic";
 
+export type ClipAnimIn =
+  | "none"
+  | "fade-in"
+  | "zoom-in"
+  | "zoom-out"
+  | "slide-up"
+  | "slide-down"
+  | "slide-left"
+  | "slide-right"
+  | "pop"
+  | "swing"
+  | "blur-in";
+
+export type ClipAnimOut =
+  | "none"
+  | "fade-out"
+  | "zoom-out"
+  | "slide-down"
+  | "slide-left"
+  | "blur-out";
+
+export type SpeedCurveId =
+  | "normal"
+  | "montage"
+  | "hero"
+  | "bullet"
+  | "jump-cut"
+  | "flash-in"
+  | "flash-out";
+
 export type TransitionStyle =
+  | "none"
   | "crossfade"
   | "dip-dark"
+  | "dip-white"
   | "dip-gold"
   | "wipe-left"
-  | "zoom-dissolve";
+  | "wipe-right"
+  | "slide-left"
+  | "slide-right"
+  | "slide-up"
+  | "slide-down"
+  | "zoom-dissolve"
+  | "zoom-out"
+  | "whip-blur"
+  | "spin"
+  | "glitch"
+  | "light-leak";
 
 export type ColorGrade =
   | "natural"
   | "midnight-luxe"
   | "warm-champagne"
   | "rose-film"
-  | "editorial-contrast";
+  | "editorial-contrast"
+  | "clear-glow"
+  | "golden-hour"
+  | "bw-noir"
+  | "vintage-film"
+  | "teal-orange"
+  | "soft-peach"
+  | "crisp-studio"
+  | "moody-espresso";
+
+export type ColorAdjustments = {
+  brightness: number; // -100..100
+  contrast: number; // -100..100
+  saturation: number; // -100..100
+  exposure: number; // -100..100
+  warmth: number; // -100..100
+  tint: number; // -100..100
+  highlights: number; // -100..100
+  shadows: number; // -100..100
+  fade: number; // 0..100
+  vignette: number; // 0..100
+  grain: number; // 0..100
+  sharpen: number; // 0..100
+};
+
+export const DEFAULT_COLOR_ADJUSTMENTS: ColorAdjustments = {
+  brightness: 0,
+  contrast: 0,
+  saturation: 0,
+  exposure: 0,
+  warmth: 0,
+  tint: 0,
+  highlights: 0,
+  shadows: 0,
+  fade: 0,
+  vignette: 0,
+  grain: 0,
+  sharpen: 0,
+};
 
 export type FontStyle = "editorial" | "modern" | "classic";
+
+export type LayerFontFamily =
+  | "editorial"
+  | "modern"
+  | "classic"
+  | "impact"
+  | "script"
+  | "mono";
+
+export type TextAnimationStyle =
+  | "none"
+  | "fade"
+  | "typewriter"
+  | "pop"
+  | "slide-up"
+  | "slide-left"
+  | "bounce"
+  | "glow"
+  | "karaoke";
+
+export type StickerAnimationStyle =
+  | "none"
+  | "pop"
+  | "float"
+  | "spin"
+  | "pulse"
+  | "bounce";
+
+export type VideoEffectType =
+  | "shimmer"
+  | "film-grain"
+  | "vhs"
+  | "rgb-glitch"
+  | "dreamy-glow"
+  | "flash-beat"
+  | "camera-shake"
+  | "light-leak"
+  | "sparkle-stars"
+  | "vignette-pulse"
+  | "tilt-shift"
+  | "bw-film"
+  | "prism";
+
+export type SfxPresetId =
+  | "whoosh"
+  | "shimmer-chime"
+  | "camera-shutter"
+  | "pop"
+  | "bass-drop"
+  | "sparkle-sweep"
+  | "soft-click"
+  | "riser"
+  | "glitch-zap";
 
 export type LogoPosition = "top" | "bottom" | "watermark" | "endcard" | "hidden";
 
 export type TimingMode = "auto" | "match-music" | "beat-sync" | "custom";
+
+export type ClipKeyframe = {
+  id: string;
+  /** Normalized 0..1 position inside the clip's duration. */
+  timeRatio: number;
+  scale: number;
+  posX: number; // -1..1
+  posY: number; // -1..1
+  rotation: number; // degrees
+  opacity: number; // 0..1
+};
 
 export type StudioClip = {
   id: string;
@@ -52,6 +214,130 @@ export type StudioClip = {
   motion: MotionStyle;
   /** Optional custom clip label (e.g. "Before", "After", "Detail"). */
   caption?: string;
+  /** Optional explicit clip duration on timeline (seconds). Used in manual/CapCut editing. */
+  durationSec?: number;
+  /** Playback speed multiplier (0.25..4). Default 1. */
+  speed?: number;
+  /** Speed ramp curve preset. */
+  speedCurve?: SpeedCurveId;
+  /** Reverse video playback. */
+  reversed?: boolean;
+  /** Per-clip audio volume (0..2). Default 1. */
+  volume?: number;
+  /** Mute clip's original audio. */
+  muted?: boolean;
+  /** Transform properties (CapCut Edit > Transform). */
+  scale?: number; // 0.5..3, default 1
+  posX?: number; // -1..1, default 0
+  posY?: number; // -1..1, default 0
+  rotation?: number; // -180..180, default 0
+  flipH?: boolean;
+  flipV?: boolean;
+  fitMode?: "cover" | "contain";
+  opacity?: number; // 0..1, default 1
+  /** Per-clip In / Out animations. */
+  animIn?: ClipAnimIn;
+  animOut?: ClipAnimOut;
+  animDurationSec?: number;
+  /** Per-cut transition coming into this clip (overrides project.transition if set). */
+  transitionIn?: TransitionStyle;
+  transitionDurationSec?: number;
+  /** Per-clip color filter override & adjustments. */
+  colorGrade?: ColorGrade;
+  filterIntensity?: number;
+  adjustments?: Partial<ColorAdjustments>;
+  /** Diamond keyframe animations for scale/position/rotation/opacity. */
+  keyframes?: ClipKeyframe[];
+};
+
+export type ChromaKeySettings = {
+  enabled: boolean;
+  color: string; // hex e.g. "#00ff00"
+  threshold: number; // 0..1 (default 0.35)
+  smoothness: number; // 0..1 (default 0.15)
+};
+
+export type StudioOverlay = {
+  id: string;
+  kind: "image" | "video";
+  name: string;
+  mimeType: string;
+  blob: Blob;
+  objectUrl: string;
+  width: number;
+  height: number;
+  sourceDuration: number;
+  trimStart: number;
+  startSec: number;
+  durationSec: number;
+  x: number; // 0..1 center X
+  y: number; // 0..1 center Y
+  scale: number; // 0.1..2 relative to canvas width
+  rotation: number; // degrees
+  opacity: number; // 0..1
+  mask: "none" | "rounded" | "circle" | "heart";
+  blendMode: BlendMode;
+  chromaKey?: ChromaKeySettings;
+  animIn: ClipAnimIn;
+  animOut: ClipAnimOut;
+};
+
+export type StudioTextLayer = {
+  id: string;
+  text: string;
+  startSec: number;
+  durationSec: number;
+  x: number; // 0..1
+  y: number; // 0..1
+  fontFamily: LayerFontFamily;
+  fontSize: number; // relative to 1080px width (e.g. 54)
+  bold: boolean;
+  italic: boolean;
+  uppercase: boolean;
+  letterSpacing: number;
+  align: "left" | "center" | "right";
+  color: string;
+  strokeColor: string;
+  strokeWidth: number;
+  bgColor: string;
+  bgOpacity: number; // 0..1
+  shadow: boolean;
+  glowColor?: string;
+  rotation: number;
+  opacity: number; // 0..1
+  animation: TextAnimationStyle;
+  stylePreset?: string;
+  isCaption?: boolean;
+};
+
+export type StudioStickerLayer = {
+  id: string;
+  kind: "emoji" | "badge" | "image";
+  content: string;
+  label?: string;
+  mimeType?: string;
+  blob?: Blob;
+  objectUrl?: string;
+  startSec: number;
+  durationSec: number;
+  x: number; // 0..1
+  y: number; // 0..1
+  scale: number; // 0.3..3
+  rotation: number;
+  opacity: number;
+  color?: string;
+  bgColor?: string;
+  animation: StickerAnimationStyle;
+};
+
+export type StudioEffectLayer = {
+  id: string;
+  type: VideoEffectType;
+  name: string;
+  startSec: number;
+  durationSec: number;
+  intensity: number; // 0..1
+  speed: number; // 0.2..3
 };
 
 export type StudioMusicTrack = {
@@ -69,6 +355,25 @@ export type StudioMusicTrack = {
   fadeOutSec: number;
   /** Optional estimated BPM from audio analysis. */
   detectedBpm?: number | null;
+};
+
+export type StudioAudioClip = {
+  id: string;
+  kind: "music" | "sfx" | "voiceover" | "extracted";
+  name: string;
+  mimeType: string;
+  blob: Blob;
+  objectUrl: string;
+  sourceDuration: number;
+  startSec: number;
+  trimStart: number;
+  durationSec: number;
+  volume: number; // 0..2
+  speed: number; // 0.5..2
+  fadeInSec: number;
+  fadeOutSec: number;
+  muted?: boolean;
+  sfxPreset?: SfxPresetId;
 };
 
 export type StudioLogo = {
@@ -122,6 +427,22 @@ export type StudioProject = {
   colorGrade: ColorGrade;
   text: StudioTextContent;
   branding: StudioBranding;
+  /** CapCut Pro Extensions (all optional for full backward compatibility). */
+  aspectRatio?: AspectRatio;
+  fps?: ExportFps;
+  canvasBgMode?: CanvasBgMode;
+  canvasBgColor?: string;
+  filterIntensity?: number; // 0..1, default 1
+  adjustments?: Partial<ColorAdjustments>;
+  overlays?: StudioOverlay[];
+  textLayers?: StudioTextLayer[];
+  stickers?: StudioStickerLayer[];
+  effects?: StudioEffectLayer[];
+  audioTracks?: StudioAudioClip[];
+  /** When true, each clip uses its own durationSec instead of dividing global durationSec. */
+  useManualTimeline?: boolean;
+  /** Hide template hero text overlay so users can work purely with custom Text Layers. */
+  showTemplateText?: boolean;
 };
 
 export type StudioTemplatePreset = {
@@ -147,7 +468,7 @@ export type StudioServiceOption = {
   technicianName?: string | null;
 };
 
-export type ExportResolution = "1080x1920" | "720x1280";
+export type ExportResolution = "1080p" | "720p" | "1080x1920" | "720x1280";
 
 export type ExportProgress = {
   stage: "preparing" | "rendering" | "audio" | "finalizing" | "done";
@@ -200,6 +521,7 @@ export type TimelineSegment =
       endSec: number;
       durationSec: number;
       transitionInSec: number;
+      transitionStyle?: TransitionStyle;
       motion: Exclude<MotionStyle, "auto">;
     }
   | {
@@ -211,6 +533,7 @@ export type TimelineSegment =
       endSec: number;
       durationSec: number;
       transitionInSec: number;
+      transitionStyle?: TransitionStyle;
     }
   | {
       kind: "outro";
@@ -218,6 +541,7 @@ export type TimelineSegment =
       endSec: number;
       durationSec: number;
       transitionInSec: number;
+      transitionStyle?: TransitionStyle;
     };
 
 export type ComputedTimeline = {
@@ -225,3 +549,12 @@ export type ComputedTimeline = {
   segments: TimelineSegment[];
   fps: number;
 };
+
+export type SelectionTarget =
+  | { kind: "none" }
+  | { kind: "clip"; id: string }
+  | { kind: "overlay"; id: string }
+  | { kind: "text"; id: string }
+  | { kind: "sticker"; id: string }
+  | { kind: "effect"; id: string }
+  | { kind: "audio"; id: string };
