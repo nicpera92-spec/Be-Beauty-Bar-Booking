@@ -89,7 +89,6 @@ export function getAdminNavItems(role: "master" | "technician") {
         { href: "/admin/services", label: "Services", icon: ADMIN_NAV_ICONS.services },
         { href: "/admin/dashboard", label: "Stats", icon: ADMIN_NAV_ICONS.stats },
         { href: "/admin/vouchers", label: "Gift certificates", icon: ADMIN_NAV_ICONS.vouchers },
-        { href: "/admin/studio", label: "Studio", icon: ADMIN_NAV_ICONS.studio },
       ]
     : [
         { href: "/admin/services", label: "My services", icon: ADMIN_NAV_ICONS.services },
@@ -146,14 +145,25 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
             ← Booking page
           </Link>
           {staffRole === "master" ? (
-            <Link
-              href="/admin/settings"
-              title="Business settings"
-              aria-label="Business settings"
-              className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 text-charcoal/70 hover:text-navy hover:bg-slate-50 hover:border-slate-300 transition"
-            >
-              {ADMIN_NAV_ICONS.settings}
-            </Link>
+            <>
+              <Link
+                href="/admin/studio"
+                onClick={prepareStudioHandoff}
+                title="Content Studio"
+                aria-label="Content Studio"
+                className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 text-charcoal/70 hover:text-navy hover:bg-slate-50 hover:border-slate-300 transition"
+              >
+                {ADMIN_NAV_ICONS.studio}
+              </Link>
+              <Link
+                href="/admin/settings"
+                title="Business settings"
+                aria-label="Business settings"
+                className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 text-charcoal/70 hover:text-navy hover:bg-slate-50 hover:border-slate-300 transition"
+              >
+                {ADMIN_NAV_ICONS.settings}
+              </Link>
+            </>
           ) : (
             <>
               <Link
@@ -187,7 +197,6 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
               <Link
                 key={item.href + item.label}
                 href={item.href}
-                onClick={item.href === "/admin/studio" ? prepareStudioHandoff : undefined}
                 className={`min-w-0 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-md transition touch-manipulation ${
                   active ? "bg-navy text-white" : "text-charcoal hover:bg-slate-50"
                 }`}
@@ -214,7 +223,6 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
               <Link
                 key={item.href + item.label}
                 href={item.href}
-                onClick={item.href === "/admin/studio" ? prepareStudioHandoff : undefined}
                 className={`group inline-flex items-center gap-2 min-h-[44px] py-2.5 -mb-px border-b-2 text-sm font-medium transition-colors touch-manipulation ${
                   active
                     ? "border-navy text-navy"

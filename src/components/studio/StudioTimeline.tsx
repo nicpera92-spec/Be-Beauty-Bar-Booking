@@ -163,30 +163,30 @@ export function StudioTimeline({
           </div>
 
           {/* Track Rows Container */}
-          <div className="relative divide-y divide-[#e2eaf5]">
+          <div className="relative divide-y divide-[#e4e8f5]">
             {/* Playhead line spanning all tracks */}
             <div
-              className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-[#1e3a5f] shadow-[0_0_8px_rgba(30,58,95,0.4)]"
+              className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-gradient-to-b from-[#ec4899] to-[#8b5cf6] shadow-[0_0_10px_rgba(236,72,153,0.5)]"
               style={{ left: LEFT_GUTTER + playheadX }}
             >
-              <div className="absolute -top-6 -left-[6px] h-3.5 w-3.5 rounded-sm bg-[#1e3a5f] shadow" />
+              <div className="absolute -top-6 -left-[6px] h-3.5 w-3.5 rounded-full border-2 border-[#ffffff] bg-gradient-to-br from-[#ec4899] to-[#8b5cf6] shadow-md" />
             </div>
 
             {/* 1. MAIN VIDEO / PHOTO TRACK */}
             <div className="flex min-h-[54px] items-center">
               <div
-                className="sticky left-0 z-20 flex h-[54px] flex-col items-center justify-center border-r border-[#d8e2f0] bg-[#f0f5fc] text-[9px] font-semibold text-[#1e3a5f] shrink-0"
+                className="sticky left-0 z-20 flex h-[54px] flex-col items-center justify-center border-r border-[#d8e2f0] bg-[#eff6ff] text-[9px] font-bold text-[#1d4ed8] shrink-0"
                 style={{ width: LEFT_GUTTER }}
               >
                 <span>Main</span>
-                <span className="text-[8px] font-normal text-[#657996]">Video</span>
+                <span className="text-[8px] font-medium text-[#3b82f6]">Video</span>
               </div>
               <div className="relative h-[54px] flex-1">
                 {project.clips.length === 0 ? (
                   <button
                     type="button"
                     onClick={onAddMediaClick}
-                    className="absolute left-2 top-2 bottom-2 flex items-center gap-1.5 rounded-lg border border-dashed border-[#1e3a5f]/45 bg-[#e6effb] px-3 text-xs font-semibold text-[#1e3a5f] hover:bg-[#d8e6fa]"
+                    className="absolute left-2 top-2 bottom-2 flex items-center gap-1.5 rounded-xl border border-dashed border-[#f43f5e]/50 bg-gradient-to-r from-[#fff1f2] to-[#fdf4ff] px-3 text-xs font-semibold text-[#be123c] hover:from-[#ffe4e6] hover:to-[#fae8ff] transition"
                   >
                     + Add Photos or Videos
                   </button>

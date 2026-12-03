@@ -522,7 +522,7 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden p-1.5 sm:p-3">
       <div
-        className="relative flex items-center justify-center overflow-hidden rounded-xl border border-[#cfdbee] bg-[#0f172a] shadow-[0_14px_38px_rgba(30,58,95,0.18)]"
+        className="relative flex items-center justify-center overflow-hidden rounded-2xl border-2 border-[#ffffff] bg-[#0f172a] shadow-[0_18px_42px_rgba(99,102,241,0.18),0_4px_14px_rgba(236,72,153,0.10)]"
         style={{
           aspectRatio: `${canvasW} / ${canvasH}`,
           maxHeight: "100%",
@@ -546,15 +546,15 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
 
         {/* Center snap guides while dragging text/sticker/overlay */}
         {snapGuides.cx && (
-          <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#d4a347]" />
+          <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#ec4899]" />
         )}
         {snapGuides.cy && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-[#d4a347]" />
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-[#ec4899]" />
         )}
 
         {/* Drag hint when a layer is selected */}
         {isDraggableSelection && (
-          <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-[#ffffff]/90 px-2.5 py-0.5 text-[10px] font-semibold text-[#1e3a5f] backdrop-blur-sm border border-[#cfdbee] shadow-sm whitespace-nowrap">
+          <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-[#ffffff]/95 px-2.5 py-0.5 text-[10px] font-semibold text-[#6d28d9] backdrop-blur-sm border border-[#ddd6fe] shadow-sm whitespace-nowrap">
             Drag on video to reposition
           </div>
         )}
@@ -562,7 +562,7 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
         {/* Subtle center play badge when paused and empty/idle */}
         {!isPlaying && !isDraggableSelection && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#ffffff]/60 bg-[#1e3a5f]/75 text-[#ffffff] backdrop-blur-md shadow-lg">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#ffffff]/80 bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-[#ffffff] backdrop-blur-md shadow-[0_8px_24px_rgba(124,58,237,0.45)]">
               <svg className="h-5 w-5 translate-x-0.5" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M8 5.14v14l11-7-11-7z" />
               </svg>
