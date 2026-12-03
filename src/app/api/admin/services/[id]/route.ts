@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyAdminRequest } from "@/lib/auth";
 import { depositFromPercent, isValidDepositPercent } from "@/lib/deposit";
+import { parseDurationMin } from "@/lib/format";
 
 export async function PATCH(
   req: NextRequest,
@@ -64,7 +65,16 @@ export async function PATCH(
     }
     data.category = trimmed;
   }
-  if (durationMin !== undefined) data.durationMin = Number(durationMin);
+  if (durationMin !== undefined) {
+    const duration = parseDurationMin(durationMin);
+    if (duration == null) {
+      return NextResponse.json(
+        { error: "Duration must be between 5 minutes and 12 hours" },
+        { status: 400 }
+      );
+    }
+    data.durationMin = duration;
+  }
   // A technician controls the price/deposit on their own services; the master
   // can edit any service. Ownership is already enforced above, so apply both.
   if (price !== undefined) data.price = Number(price);

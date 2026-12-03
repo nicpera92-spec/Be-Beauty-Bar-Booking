@@ -11,6 +11,13 @@ export function formatPriceShort(amount: number): string {
   return "£" + (Number.isInteger(n) ? n.toString() : n.toFixed(2));
 }
 
+/** Total minutes a service may last: at least 5 minutes, at most 12 hours. */
+export function parseDurationMin(value: unknown): number | null {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 5 || n > 12 * 60) return null;
+  return n;
+}
+
 /** Format duration in minutes as hours: 120 → "2h", 90 → "1h 30m", 45 → "45m" */
 export function formatDurationHours(minutes: number): string {
   const m = Number(minutes);

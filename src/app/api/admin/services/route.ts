@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyAdminRequest } from "@/lib/auth";
 import { depositFromPercent, isValidDepositPercent } from "@/lib/deposit";
+import { parseDurationMin } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -45,9 +46,14 @@ export async function POST(req: NextRequest) {
     requiresDeposit,
   } = body;
 
-  if (!name || !category || durationMin == null) {
+  const duration = parseDurationMin(durationMin);
+  if (!name || !category || duration == null) {
     return NextResponse.json(
-      { error: "name, category, durationMin required" },
+      {
+        error: duration == null
+          ? "Duration must be between 5 minutes and 12 hours"
+          : "name, category, durationMin required",
+      },
       { status: 400 }
     );
   }
@@ -116,7 +122,7 @@ export async function POST(req: NextRequest) {
       name,
       category,
       position: maxPosition,
-      durationMin: Number(durationMin),
+      durationMin: duration,
       price: p,
       depositAmount: needsDeposit ? d : 0,
       depositPercent: needsDeposit ? percent : null,

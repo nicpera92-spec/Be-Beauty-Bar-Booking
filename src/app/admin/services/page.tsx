@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef, useMemo } from "react";
 import Link from "next/link";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatDurationHours } from "@/lib/format";
 import { useRouter } from "next/navigation";
 import { orderCategories } from "@/lib/categoryOrder";
 import { depositFromPercent, formatDepositPercent, isValidDepositPercent } from "@/lib/deposit";
@@ -114,6 +114,63 @@ function DepositField({
       )}
     </div>
   );
+}
+
+const MIN_DURATION_MIN = 5;
+const MAX_DURATION_HOURS = 12;
+
+function DurationFields({
+  durationMin,
+  onChange,
+}: {
+  durationMin: number;
+  onChange: (durationMin: number) => void;
+}) {
+  const hours = Math.floor(Math.max(0, durationMin) / 60);
+  const minutes = Math.max(0, durationMin) % 60;
+  const inputClass =
+    "w-full min-w-0 px-3 py-2 rounded-lg border border-slate-200 focus:border-sky-400 outline-none bg-white";
+  return (
+    <div>
+      <label className="block text-xs text-charcoal/60 mb-1">Duration</label>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="flex items-center gap-2">
+          <NumberField
+            integer
+            min={0}
+            max={MAX_DURATION_HOURS}
+            value={hours}
+            onValueChange={(h) => onChange(h * 60 + minutes)}
+            aria-label="Hours"
+            className={inputClass}
+          />
+          <span className="text-sm text-charcoal/60 shrink-0">hours</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <NumberField
+            integer
+            min={0}
+            max={59}
+            value={minutes}
+            onValueChange={(m) => onChange(hours * 60 + m)}
+            aria-label="Minutes"
+            className={inputClass}
+          />
+          <span className="text-sm text-charcoal/60 shrink-0">min</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function durationError(durationMin: number): string | null {
+  if (!Number.isInteger(durationMin) || durationMin < MIN_DURATION_MIN) {
+    return "Duration must be at least 5 minutes.";
+  }
+  if (durationMin > MAX_DURATION_HOURS * 60) {
+    return `Duration cannot be more than ${MAX_DURATION_HOURS} hours.`;
+  }
+  return null;
 }
 
 function getAuthHeaders(): Record<string, string> {
@@ -394,8 +451,9 @@ function AdminServiceRow({
 
   const save = (closeAfterSave = true) => {
     const depositError = depositFormError(form);
-    if (depositError) {
-      setSaveError(depositError);
+    const badDuration = durationError(Number(form.durationMin));
+    if (depositError || badDuration) {
+      setSaveError(depositError ?? badDuration);
       return;
     }
     setSaveError(null);
@@ -561,19 +619,11 @@ function AdminServiceRow({
               To create a new category, use the "Add service" form below.
             </p>
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs text-charcoal/60 mb-1">
-                Duration (min)
-              </label>
-              <NumberField
-                integer
-                min={5}
-                value={form.durationMin}
-                onValueChange={(durationMin) => setForm((f) => ({ ...f, durationMin }))}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-sky-400 outline-none bg-white"
-              />
-            </div>
+          <DurationFields
+            durationMin={form.durationMin}
+            onChange={(durationMin) => setForm((f) => ({ ...f, durationMin }))}
+          />
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-charcoal/60 mb-1">
                 Full price (£)
@@ -657,7 +707,7 @@ function AdminServiceRow({
                 )}
               </div>
               <p className="text-sm font-semibold text-charcoal mt-1">
-                {service.durationMin} min · {formatCurrency(service.price)} ·{" "}
+                {formatDurationHours(service.durationMin)} · {formatCurrency(service.price)} ·{" "}
                 {service.requiresDeposit
                   ? `${formatCurrency(service.depositAmount)} deposit${
                       service.depositPercent != null
@@ -877,8 +927,9 @@ function AddServiceForm({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const depositError = depositFormError(form);
-    if (depositError) {
-      setSubmitError(depositError);
+    const badDuration = durationError(Number(form.durationMin));
+    if (depositError || badDuration) {
+      setSubmitError(depositError ?? badDuration);
       return;
     }
     if (creatingNewCategory && !newCategoryName.trim()) {
@@ -1026,17 +1077,11 @@ function AddServiceForm({
               </div>
             )}
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs text-charcoal/60 mb-1">Duration (min)</label>
-              <NumberField
-                integer
-                min={5}
-                value={form.durationMin}
-                onValueChange={(durationMin) => setForm((f) => ({ ...f, durationMin }))}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-sky-400 outline-none bg-white"
-              />
-            </div>
+          <DurationFields
+            durationMin={form.durationMin}
+            onChange={(durationMin) => setForm((f) => ({ ...f, durationMin }))}
+          />
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-charcoal/60 mb-1">Full price (£)</label>
               <NumberField
