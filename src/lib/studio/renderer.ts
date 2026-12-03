@@ -19,14 +19,54 @@ export type LoadedMediaMap = {
 };
 
 type DrawableSource = {
-  el: HTMLImageElement | HTMLVideoElement;
+  el: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
   w: number;
   h: number;
 };
 
+const SNAPSHOT_MAX_SIDE = 720;
+const frameCacheEnabled = new WeakSet<HTMLVideoElement>();
+const frameSnapshots = new WeakMap<HTMLVideoElement, HTMLCanvasElement>();
+
+/**
+ * Live preview only: while a video element is mid-seek the browser exposes no frame,
+ * which would paint a blank frame (visible as flashing). Keeping the last good frame
+ * lets the preview hold it until the new one is ready.
+ */
+export function enableVideoFrameCache(el: HTMLVideoElement): void {
+  frameCacheEnabled.add(el);
+}
+
+function snapshotVideoFrame(el: HTMLVideoElement): void {
+  const scale = Math.min(1, SNAPSHOT_MAX_SIDE / Math.max(el.videoWidth, el.videoHeight));
+  const sw = Math.max(1, Math.round(el.videoWidth * scale));
+  const sh = Math.max(1, Math.round(el.videoHeight * scale));
+  let snap = frameSnapshots.get(el);
+  if (!snap) {
+    snap = document.createElement("canvas");
+    frameSnapshots.set(el, snap);
+  }
+  if (snap.width !== sw || snap.height !== sh) {
+    snap.width = sw;
+    snap.height = sh;
+  }
+  snap.getContext("2d")?.drawImage(el, 0, 0, sw, sh);
+}
+
 function getSourceDims(el: HTMLImageElement | HTMLVideoElement): DrawableSource | null {
   if (el instanceof HTMLVideoElement) {
-    if (el.readyState < 2 || el.videoWidth === 0 || el.videoHeight === 0) return null;
+    const hasDims = el.videoWidth > 0 && el.videoHeight > 0;
+    const ready = el.readyState >= 2 && !el.seeking && hasDims;
+    if (frameCacheEnabled.has(el)) {
+      if (ready) {
+        snapshotVideoFrame(el);
+        return { el, w: el.videoWidth, h: el.videoHeight };
+      }
+      const snap = frameSnapshots.get(el);
+      if (snap) return { el: snap, w: snap.width, h: snap.height };
+      return null;
+    }
+    if (el.readyState < 2 || !hasDims) return null;
     return { el, w: el.videoWidth, h: el.videoHeight };
   }
   if (!el.complete || el.naturalWidth === 0 || el.naturalHeight === 0) return null;

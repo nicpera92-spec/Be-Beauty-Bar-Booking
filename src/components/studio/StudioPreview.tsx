@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadImageElement, loadVideoElement } from "@/lib/studio/mediaLoader";
 import {
+  enableVideoFrameCache,
   getRequiredVideoSeeks,
   renderReelFrame,
   type LoadedMediaMap,
@@ -33,11 +34,16 @@ export function StudioPreview({ project, compact = false, mini = false }: Studio
   const rafRef = useRef<number | null>(null);
   const lastFrameWallRef = useRef<number>(0);
   const currentTimeRef = useRef<number>(0);
+  const isPlayingRef = useRef(false);
+  const seekWatchRef = useRef<WeakSet<HTMLVideoElement>>(new WeakSet());
+  const drawAtRef = useRef<(t: number) => void>(() => {});
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [mediaVersion, setMediaVersion] = useState(0);
+
+  isPlayingRef.current = isPlaying;
 
   const timeline = useMemo(() => computeTimeline(project), [project]);
   const totalSec = timeline.totalDurationSec;
@@ -93,6 +99,7 @@ export function StudioPreview({ project, compact = false, mini = false }: Studio
           try {
             if (clip.kind === "video") {
               const v = await loadVideoElement(clip.objectUrl);
+              enableVideoFrameCache(v);
               if (!cancelled) prevClips.set(clip.id, v);
             } else {
               const img = await loadImageElement(clip.objectUrl);
@@ -163,24 +170,47 @@ export function StudioPreview({ project, compact = false, mini = false }: Studio
     const proj = projectRef.current;
     const tl = timelineRef.current;
     const seeks = getRequiredVideoSeeks(proj, tl, tSec);
+    const playing = isPlayingRef.current;
 
-    for (const [clipId, desiredSec] of seeks.entries()) {
-      const el = mediaRef.current.clips.get(clipId);
-      if (el instanceof HTMLVideoElement) {
-        const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 60;
-        const clamped = Math.max(0, Math.min(Math.max(0, dur - 0.05), desiredSec));
-        if (Math.abs(el.currentTime - clamped) > 0.14) {
-          try {
-            el.currentTime = clamped;
-          } catch {
-            // Ignore seek race
-          }
+    for (const [clipId, el] of mediaRef.current.clips.entries()) {
+      if (!(el instanceof HTMLVideoElement)) continue;
+      const desiredSec = seeks.get(clipId);
+      if (desiredSec === undefined) {
+        if (!el.paused) el.pause();
+        continue;
+      }
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 60;
+      const clamped = Math.max(0, Math.min(Math.max(0, dur - 0.05), desiredSec));
+      const drift = Math.abs(el.currentTime - clamped);
+      try {
+        if (playing) {
+          // Let the browser decode continuously instead of seeking every few frames.
+          if (drift > 0.4) el.currentTime = clamped;
+          if (el.paused && !el.seeking) void el.play().catch(() => {});
+        } else {
+          if (!el.paused) el.pause();
+          if (drift > 0.04) el.currentTime = clamped;
         }
+      } catch {
+        // Ignore seek race
+      }
+      if (el.seeking && !seekWatchRef.current.has(el)) {
+        seekWatchRef.current.add(el);
+        el.addEventListener(
+          "seeked",
+          () => {
+            seekWatchRef.current.delete(el);
+            if (!isPlayingRef.current) drawAtRef.current(currentTimeRef.current);
+          },
+          { once: true }
+        );
       }
     }
 
     renderReelFrame(ctx, proj, tl, mediaRef.current, tSec);
   }, []);
+
+  drawAtRef.current = drawAt;
 
   // Re-render current frame whenever any project visual setting or loaded media updates
   useEffect(() => {
@@ -202,6 +232,9 @@ export function StudioPreview({ project, compact = false, mini = false }: Studio
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
       audioRef.current?.pause();
+      for (const el of mediaRef.current.clips.values()) {
+        if (el instanceof HTMLVideoElement && !el.paused) el.pause();
+      }
       return;
     }
 
