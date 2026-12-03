@@ -186,10 +186,10 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
         </div>
       </div>
 
-      <nav className="px-2 pb-2 sm:px-5 sm:pb-0">
+      <nav className="px-1.5 py-1.5 sm:px-5 sm:py-0">
         <div
-          className="grid gap-1 p-0.5 sm:hidden w-full min-w-0"
-          style={{ gridTemplateColumns: `repeat(${Math.min(navItems.length, 4)}, minmax(0, 1fr))` }}
+          className="grid gap-0.5 sm:hidden w-full min-w-0"
+          style={{ gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))` }}
         >
           {navItems.map((item) => {
             const active = isNavActive(pathname, item.href);
@@ -197,7 +197,7 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
               <Link
                 key={item.href + item.label}
                 href={item.href}
-                className={`min-w-0 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-md transition touch-manipulation ${
+                className={`min-w-0 flex flex-col items-center justify-center gap-1 py-2 px-0.5 rounded-md transition touch-manipulation ${
                   active ? "bg-navy text-white" : "text-charcoal hover:bg-slate-50"
                 }`}
               >
@@ -208,7 +208,7 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
                 >
                   {item.icon}
                 </span>
-                <span className="text-[11px] font-medium leading-none truncate max-w-full">
+                <span className="text-[10px] font-medium leading-none truncate max-w-full">
                   {navShortLabel(item.label)}
                 </span>
               </Link>
