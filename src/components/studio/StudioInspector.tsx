@@ -1,5 +1,6 @@
 "use client";
 
+import { EffectPreviewThumb } from "./EffectPreviewThumb";
 import type {
   BlendMode,
   ClipAnimIn,
@@ -104,11 +105,17 @@ export const BLEND_MODES: { id: BlendMode; label: string }[] = [
 export const TEXT_STYLE_PRESETS: {
   id: string;
   label: string;
+  sampleBg: string;
+  sampleColor: string;
+  sampleClass?: string;
   patch: Partial<StudioTextLayer>;
 }[] = [
   {
     id: "luxury-gold",
     label: "Luxury Gold",
+    sampleBg: "#172033",
+    sampleColor: "#f5e3be",
+    sampleClass: "font-serif tracking-widest uppercase",
     patch: {
       fontFamily: "editorial",
       color: "#f5e3be",
@@ -123,6 +130,9 @@ export const TEXT_STYLE_PRESETS: {
   {
     id: "caption-pill",
     label: "Caption Pill",
+    sampleBg: "#111827",
+    sampleColor: "#ffffff",
+    sampleClass: "font-sans font-bold",
     patch: {
       fontFamily: "modern",
       color: "#ffffff",
@@ -137,6 +147,9 @@ export const TEXT_STYLE_PRESETS: {
   {
     id: "bold-hook",
     label: "Viral Hook",
+    sampleBg: "#e9eff8",
+    sampleColor: "#111827",
+    sampleClass: "font-black uppercase tracking-tight",
     patch: {
       fontFamily: "impact",
       color: "#ffffff",
@@ -151,6 +164,9 @@ export const TEXT_STYLE_PRESETS: {
   {
     id: "neon-glow",
     label: "Neon Glow",
+    sampleBg: "#1b2540",
+    sampleColor: "#fde7b0",
+    sampleClass: "font-bold drop-shadow-[0_0_6px_rgba(230,200,138,0.9)]",
     patch: {
       fontFamily: "modern",
       color: "#ffffff",
@@ -165,6 +181,9 @@ export const TEXT_STYLE_PRESETS: {
   {
     id: "frosted",
     label: "Glass Card",
+    sampleBg: "#dce6f5",
+    sampleColor: "#1e3a5f",
+    sampleClass: "font-semibold",
     patch: {
       fontFamily: "modern",
       color: "#ffffff",
@@ -178,6 +197,9 @@ export const TEXT_STYLE_PRESETS: {
   {
     id: "price-pill",
     label: "Gold Badge",
+    sampleBg: "#e6c88a",
+    sampleColor: "#151d2e",
+    sampleClass: "font-bold uppercase tracking-wider",
     patch: {
       fontFamily: "modern",
       color: "#0b0d14",
@@ -219,6 +241,11 @@ interface StudioInspectorProps {
   onDeleteAudioClip: (id: string) => void;
 }
 
+const INPUT_CLS =
+  "w-full rounded-lg border border-[#cdd9ea] bg-[#ffffff] px-2.5 py-1.5 text-[11px] text-[#16233b] placeholder:text-[#8697b0] focus:border-[#1e3a5f] focus:outline-none";
+
+const CARD_CLS = "space-y-2.5 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5";
+
 function SliderRow({
   label,
   value,
@@ -239,8 +266,8 @@ function SliderRow({
   return (
     <label className="block space-y-1">
       <div className="flex items-center justify-between text-[11px]">
-        <span className="text-slate-300">{label}</span>
-        <span className="font-mono text-[#e6c88a]">{display ?? value}</span>
+        <span className="font-medium text-[#3b506e]">{label}</span>
+        <span className="font-mono font-semibold text-[#1e3a5f]">{display ?? value}</span>
       </div>
       <input
         type="range"
@@ -249,7 +276,7 @@ function SliderRow({
         step={step}
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value))}
-        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/15 accent-[#e6c88a]"
+        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#d8e3f2] accent-[#1e3a5f]"
       />
     </label>
   );
@@ -283,11 +310,14 @@ export function StudioInspector({
 }: StudioInspectorProps) {
   if (selection.kind === "none") {
     return (
-      <div className="p-4 text-center text-xs text-slate-400 space-y-2">
-        <p className="font-medium text-slate-200">Nothing Selected</p>
+      <div className="p-4 text-center text-xs text-[#526580] space-y-2">
+        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#eaf1fb] text-base text-[#1e3a5f]">
+          ✦
+        </div>
+        <p className="font-semibold text-[#16233b]">Tap any item to customize</p>
         <p className="leading-relaxed">
-          Tap any clip, text, sticker, overlay, effect, or audio track on the timeline to edit its
-          speed, transform, keyframes, transitions, chroma key, and animations.
+          Select a clip, text, sticker, overlay, effect, or audio track on the timeline below to
+          adjust its speed, motion, transitions, animations, or green screen.
         </p>
       </div>
     );
@@ -300,18 +330,18 @@ export function StudioInspector({
     if (!clip) return null;
 
     return (
-      <div className="space-y-4 p-3 text-xs">
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+      <div className="space-y-3.5 p-3 text-xs text-[#16233b]">
+        <div className="flex items-center justify-between gap-2 border-b border-[#e2eaf5] pb-2">
           <div className="min-w-0">
-            <div className="truncate font-semibold text-white">{clip.name}</div>
-            <div className="text-[10px] text-slate-400">
-              {clip.kind === "video" ? "Video Clip" : "Photo Clip"} · #{idx + 1}
+            <div className="truncate font-semibold text-[#16233b]">{clip.name}</div>
+            <div className="text-[10px] text-[#5e718d]">
+              {clip.kind === "video" ? "Video Clip" : "Photo Clip"} · Clip #{idx + 1}
             </div>
           </div>
           <button
             type="button"
             onClick={() => onDeleteClip(clip.id)}
-            className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[11px] font-medium text-red-200 hover:bg-red-500/25"
+            className="rounded-lg border border-[#f5c2ca] bg-[#fff0f2] px-2.5 py-1 text-[11px] font-semibold text-[#b4233b] hover:bg-[#ffe1e6]"
           >
             Delete
           </button>
@@ -322,21 +352,21 @@ export function StudioInspector({
           <button
             type="button"
             onClick={onSplitAtPlayhead}
-            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[11px] font-medium text-slate-100 hover:border-[#e6c88a]/60"
+            className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1.5 text-[11px] font-medium text-[#16233b] shadow-2xs hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
           >
             ✂ Split
           </button>
           <button
             type="button"
             onClick={() => onDuplicateClip(clip.id)}
-            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[11px] font-medium text-slate-100 hover:border-[#e6c88a]/60"
+            className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1.5 text-[11px] font-medium text-[#16233b] hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
           >
             ⧉ Copy
           </button>
           <button
             type="button"
             onClick={onFreezeFrame}
-            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[11px] font-medium text-slate-100 hover:border-[#e6c88a]/60"
+            className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1.5 text-[11px] font-medium text-[#16233b] hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
           >
             ❄ Freeze
           </button>
@@ -344,7 +374,7 @@ export function StudioInspector({
             type="button"
             onClick={() => onMoveClip(clip.id, -1)}
             disabled={idx <= 0}
-            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[11px] text-slate-200 disabled:opacity-35"
+            className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1.5 text-[11px] text-[#3b506e] disabled:opacity-35 hover:border-[#1e3a5f]"
           >
             ← Left
           </button>
@@ -352,7 +382,7 @@ export function StudioInspector({
             type="button"
             onClick={() => onMoveClip(clip.id, 1)}
             disabled={idx >= project.clips.length - 1}
-            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[11px] text-slate-200 disabled:opacity-35"
+            className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1.5 text-[11px] text-[#3b506e] disabled:opacity-35 hover:border-[#1e3a5f]"
           >
             Right →
           </button>
@@ -360,7 +390,7 @@ export function StudioInspector({
             <button
               type="button"
               onClick={() => onExtractClipAudio(clip)}
-              className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2 py-1.5 text-[11px] text-emerald-200 hover:bg-emerald-500/20"
+              className="rounded-lg border border-[#a8e2cb] bg-[#ecfaf4] px-2 py-1.5 text-[11px] font-medium text-[#0f684c] hover:bg-[#daf5e9]"
             >
               ♪ Extract
             </button>
@@ -368,7 +398,7 @@ export function StudioInspector({
             <button
               type="button"
               onClick={() => onAddKeyframe(clip.id)}
-              className="rounded-lg border border-[#e6c88a]/40 bg-[#e6c88a]/15 px-2 py-1.5 text-[11px] text-[#e6c88a]"
+              className="rounded-lg border border-[#e3c78d] bg-[#fdf6e6] px-2 py-1.5 text-[11px] font-semibold text-[#8a5d16] hover:bg-[#faeccd]"
             >
               ◆ Keyframe
             </button>
@@ -376,8 +406,8 @@ export function StudioInspector({
         </div>
 
         {/* Duration, Trim & Speed */}
-        <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className={CARD_CLS}>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
             Timing &amp; Speed
           </div>
           <SliderRow
@@ -410,17 +440,17 @@ export function StudioInspector({
                 onChange={(v) => onUpdateClip(clip.id, { speed: v })}
               />
               <div className="space-y-1">
-                <span className="text-[11px] text-slate-300">Speed Curve</span>
+                <span className="text-[11px] font-medium text-[#3b506e]">Speed Curve</span>
                 <div className="flex flex-wrap gap-1">
                   {SPEED_CURVES.map((c) => (
                     <button
                       key={c.id}
                       type="button"
                       onClick={() => onUpdateClip(clip.id, { speedCurve: c.id })}
-                      className={`rounded-md px-2 py-1 text-[10px] font-medium ${
+                      className={`rounded-md px-2 py-1 text-[10px] font-semibold ${
                         (clip.speedCurve ?? "normal") === c.id
-                          ? "bg-[#e6c88a] text-[#11131a]"
-                          : "bg-white/5 text-slate-300 hover:bg-white/10"
+                          ? "bg-[#1e3a5f] text-[#ffffff]"
+                          : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
                       }`}
                     >
                       {c.label}
@@ -429,21 +459,21 @@ export function StudioInspector({
                 </div>
               </div>
               <div className="flex items-center justify-between pt-1">
-                <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                <label className="flex items-center gap-2 text-[11px] font-medium text-[#16233b] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(clip.reversed)}
                     onChange={(e) => onUpdateClip(clip.id, { reversed: e.target.checked })}
-                    className="accent-[#e6c88a]"
+                    className="accent-[#1e3a5f]"
                   />
                   Reverse Video
                 </label>
-                <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                <label className="flex items-center gap-2 text-[11px] font-medium text-[#16233b] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(clip.muted)}
                     onChange={(e) => onUpdateClip(clip.id, { muted: e.target.checked })}
-                    className="accent-[#e6c88a]"
+                    className="accent-[#1e3a5f]"
                   />
                   Mute Clip
                 </label>
@@ -463,16 +493,16 @@ export function StudioInspector({
         </div>
 
         {/* Transform & Keyframes */}
-        <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+        <div className={CARD_CLS}>
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
               Transform &amp; Keyframes
             </span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => onAddKeyframe(clip.id)}
-                className="rounded bg-[#e6c88a]/20 px-2 py-0.5 text-[10px] font-medium text-[#e6c88a] hover:bg-[#e6c88a]/30"
+                className="rounded-md border border-[#e3c78d] bg-[#fdf6e6] px-2 py-0.5 text-[10px] font-semibold text-[#8a5d16] hover:bg-[#faeccd]"
               >
                 + ◆ Keyframe ({clip.keyframes?.length ?? 0})
               </button>
@@ -480,7 +510,7 @@ export function StudioInspector({
                 <button
                   type="button"
                   onClick={() => onClearKeyframes(clip.id)}
-                  className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300"
+                  className="rounded-md border border-[#d5e0ef] bg-[#ffffff] px-1.5 py-0.5 text-[10px] text-[#526580]"
                 >
                   Clear
                 </button>
@@ -496,8 +526,10 @@ export function StudioInspector({
                   fitMode: clip.fitMode === "contain" ? "cover" : "contain",
                 })
               }
-              className={`rounded-md py-1 text-[10px] font-medium ${
-                clip.fitMode === "contain" ? "bg-[#e6c88a] text-black" : "bg-white/5 text-slate-200"
+              className={`rounded-md py-1 text-[10px] font-semibold ${
+                clip.fitMode === "contain"
+                  ? "bg-[#1e3a5f] text-[#ffffff]"
+                  : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e]"
               }`}
             >
               {clip.fitMode === "contain" ? "Fit" : "Fill"}
@@ -505,8 +537,10 @@ export function StudioInspector({
             <button
               type="button"
               onClick={() => onUpdateClip(clip.id, { flipH: !clip.flipH })}
-              className={`rounded-md py-1 text-[10px] font-medium ${
-                clip.flipH ? "bg-[#e6c88a] text-black" : "bg-white/5 text-slate-200"
+              className={`rounded-md py-1 text-[10px] font-semibold ${
+                clip.flipH
+                  ? "bg-[#1e3a5f] text-[#ffffff]"
+                  : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e]"
               }`}
             >
               Flip H
@@ -514,8 +548,10 @@ export function StudioInspector({
             <button
               type="button"
               onClick={() => onUpdateClip(clip.id, { flipV: !clip.flipV })}
-              className={`rounded-md py-1 text-[10px] font-medium ${
-                clip.flipV ? "bg-[#e6c88a] text-black" : "bg-white/5 text-slate-200"
+              className={`rounded-md py-1 text-[10px] font-semibold ${
+                clip.flipV
+                  ? "bg-[#1e3a5f] text-[#ffffff]"
+                  : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e]"
               }`}
             >
               Flip V
@@ -527,7 +563,7 @@ export function StudioInspector({
                   rotation: (((clip.rotation ?? 0) + 90 + 180) % 360) - 180,
                 })
               }
-              className="rounded-md bg-white/5 py-1 text-[10px] font-medium text-slate-200 hover:bg-white/10"
+              className="rounded-md border border-[#d5e0ef] bg-[#ffffff] py-1 text-[10px] font-semibold text-[#3b506e] hover:border-[#1e3a5f]"
             >
               90° ↻
             </button>
@@ -580,17 +616,17 @@ export function StudioInspector({
         </div>
 
         {/* Animations & Motion */}
-        <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className={CARD_CLS}>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
             Clip Animations &amp; Motion
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1">
-              <span className="text-[10px] text-slate-400">In Animation</span>
+              <span className="text-[10px] font-medium text-[#526580]">In Animation</span>
               <select
                 value={clip.animIn ?? "none"}
                 onChange={(e) => onUpdateClip(clip.id, { animIn: e.target.value as ClipAnimIn })}
-                className="w-full rounded-lg border border-white/15 bg-[#121622] px-2 py-1.5 text-[11px] text-white"
+                className={INPUT_CLS}
               >
                 {ANIM_IN_OPTIONS.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -600,11 +636,11 @@ export function StudioInspector({
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-[10px] text-slate-400">Out Animation</span>
+              <span className="text-[10px] font-medium text-[#526580]">Out Animation</span>
               <select
                 value={clip.animOut ?? "none"}
                 onChange={(e) => onUpdateClip(clip.id, { animOut: e.target.value as ClipAnimOut })}
-                className="w-full rounded-lg border border-white/15 bg-[#121622] px-2 py-1.5 text-[11px] text-white"
+                className={INPUT_CLS}
               >
                 {ANIM_OUT_OPTIONS.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -615,11 +651,11 @@ export function StudioInspector({
             </label>
           </div>
           <label className="block space-y-1">
-            <span className="text-[10px] text-slate-400">Ken Burns Camera Motion</span>
+            <span className="text-[10px] font-medium text-[#526580]">Camera Motion</span>
             <select
               value={clip.motion}
               onChange={(e) => onUpdateClip(clip.id, { motion: e.target.value as MotionStyle })}
-              className="w-full rounded-lg border border-white/15 bg-[#121622] px-2 py-1.5 text-[11px] text-white"
+              className={INPUT_CLS}
             >
               <option value="auto">Auto</option>
               <option value="zoom-in">Slow Zoom In</option>
@@ -633,17 +669,15 @@ export function StudioInspector({
 
         {/* Transition Into This Clip */}
         {idx > 0 && (
-          <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+          <div className={CARD_CLS}>
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Transition In
               </span>
               <button
                 type="button"
-                onClick={() =>
-                  onApplyTransitionToAll(clip.transitionIn ?? project.transition)
-                }
-                className="text-[10px] text-[#e6c88a] hover:underline"
+                onClick={() => onApplyTransitionToAll(clip.transitionIn ?? project.transition)}
+                className="text-[10px] font-semibold text-[#1e3a5f] hover:underline"
               >
                 Apply to all cuts
               </button>
@@ -656,8 +690,8 @@ export function StudioInspector({
                   onClick={() => onUpdateClip(clip.id, { transitionIn: tr.id })}
                   className={`rounded-md px-1.5 py-1 text-[10px] font-medium truncate ${
                     (clip.transitionIn ?? project.transition) === tr.id
-                      ? "bg-[#e6c88a] text-black"
-                      : "bg-white/5 text-slate-300 hover:bg-white/10"
+                      ? "bg-[#1e3a5f] text-[#ffffff]"
+                      : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
                   }`}
                 >
                   {tr.label}
@@ -677,27 +711,48 @@ export function StudioInspector({
         )}
 
         {/* Per-Clip Filter & Label */}
-        <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            Clip Filter &amp; Label
+        <div className={CARD_CLS}>
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+              Clip Filter &amp; Label
+            </span>
+            <span className="text-[10px] font-semibold text-[#1e3a5f]">
+              {FILTER_OPTIONS.find((f) => f.id === (clip.colorGrade ?? "natural"))?.label ??
+                "Natural"}
+            </span>
           </div>
-          <select
-            value={clip.colorGrade ?? "natural"}
-            onChange={(e) => onUpdateClip(clip.id, { colorGrade: e.target.value as ColorGrade })}
-            className="w-full rounded-lg border border-white/15 bg-[#121622] px-2 py-1.5 text-[11px] text-white"
-          >
-            {FILTER_OPTIONS.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.label}
-              </option>
-            ))}
-          </select>
+          <div className="grid grid-cols-3 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
+            {FILTER_OPTIONS.map((f) => {
+              const active = (clip.colorGrade ?? "natural") === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => onUpdateClip(clip.id, { colorGrade: f.id })}
+                  className={`overflow-hidden rounded-lg border p-1 text-left transition ${
+                    active
+                      ? "border-[#1e3a5f] bg-[#e9f2ff] ring-1 ring-[#1e3a5f]/30"
+                      : "border-[#dce5f2] bg-[#ffffff] hover:border-[#8da9cf]"
+                  }`}
+                >
+                  <EffectPreviewThumb
+                    mode="filter"
+                    colorGrade={f.id}
+                    heightClass="h-[36px]"
+                  />
+                  <div className="mt-1 truncate text-[9px] font-semibold text-[#16233b]">
+                    {f.label}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
           <input
             type="text"
             value={clip.caption ?? ""}
             onChange={(e) => onUpdateClip(clip.id, { caption: e.target.value })}
             placeholder="Optional clip pill caption (e.g. Before, Detail)"
-            className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-500"
+            className={INPUT_CLS}
           />
         </div>
       </div>
@@ -710,13 +765,13 @@ export function StudioInspector({
     if (!ov) return null;
 
     return (
-      <div className="space-y-3 p-3 text-xs">
-        <div className="flex items-center justify-between border-b border-white/10 pb-2">
-          <span className="truncate font-semibold text-white">Overlay · {ov.name}</span>
+      <div className="space-y-3 p-3 text-xs text-[#16233b]">
+        <div className="flex items-center justify-between border-b border-[#e2eaf5] pb-2">
+          <span className="truncate font-semibold text-[#16233b]">Overlay · {ov.name}</span>
           <button
             type="button"
             onClick={() => onDeleteOverlay(ov.id)}
-            className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[11px] text-red-200"
+            className="rounded-lg border border-[#f5c2ca] bg-[#fff0f2] px-2.5 py-1 text-[11px] font-semibold text-[#b4233b]"
           >
             Delete
           </button>
@@ -771,15 +826,17 @@ export function StudioInspector({
         </div>
 
         <div className="space-y-1.5">
-          <span className="text-[11px] text-slate-300">Mask Shape</span>
+          <span className="text-[11px] font-medium text-[#3b506e]">Mask Shape</span>
           <div className="grid grid-cols-4 gap-1">
             {(["none", "rounded", "circle", "heart"] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => onUpdateOverlay(ov.id, { mask: m })}
-                className={`rounded-md py-1 text-[10px] capitalize ${
-                  ov.mask === m ? "bg-[#e6c88a] text-black font-semibold" : "bg-white/5 text-slate-300"
+                className={`rounded-md py-1 text-[10px] capitalize font-semibold ${
+                  ov.mask === m
+                    ? "bg-[#1e3a5f] text-[#ffffff]"
+                    : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e]"
                 }`}
               >
                 {m}
@@ -789,11 +846,11 @@ export function StudioInspector({
         </div>
 
         <label className="block space-y-1">
-          <span className="text-[11px] text-slate-300">Blend Mode</span>
+          <span className="text-[11px] font-medium text-[#3b506e]">Blend Mode</span>
           <select
             value={ov.blendMode}
             onChange={(e) => onUpdateOverlay(ov.id, { blendMode: e.target.value as BlendMode })}
-            className="w-full rounded-lg border border-white/15 bg-[#121622] px-2 py-1.5 text-[11px] text-white"
+            className={INPUT_CLS}
           >
             {BLEND_MODES.map((b) => (
               <option key={b.id} value={b.id}>
@@ -804,9 +861,9 @@ export function StudioInspector({
         </label>
 
         {/* Chroma Key (Green Screen) */}
-        <div className="space-y-2 rounded-xl border border-emerald-400/25 bg-emerald-950/20 p-2.5">
+        <div className="space-y-2 rounded-xl border border-[#a8e2cb] bg-[#effbf6] p-2.5">
           <label className="flex items-center justify-between cursor-pointer">
-            <span className="font-semibold text-emerald-200">Chroma Key (Green Screen)</span>
+            <span className="font-semibold text-[#0e5a41]">Chroma Key (Green Screen)</span>
             <input
               type="checkbox"
               checked={Boolean(ov.chromaKey?.enabled)}
@@ -820,13 +877,13 @@ export function StudioInspector({
                   },
                 })
               }
-              className="accent-emerald-400"
+              className="accent-[#0e5a41]"
             />
           </label>
           {ov.chromaKey?.enabled && (
             <>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] text-slate-300">Key Color</span>
+                <span className="text-[10px] font-medium text-[#3b506e]">Key Color</span>
                 <input
                   type="color"
                   value={ov.chromaKey.color}
@@ -835,7 +892,7 @@ export function StudioInspector({
                       chromaKey: { ...ov.chromaKey!, color: e.target.value },
                     })
                   }
-                  className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
+                  className="h-6 w-8 cursor-pointer rounded border border-[#cdd9ea] bg-[#ffffff]"
                 />
                 <button
                   type="button"
@@ -844,7 +901,7 @@ export function StudioInspector({
                       chromaKey: { ...ov.chromaKey!, color: "#00ff00" },
                     })
                   }
-                  className="rounded bg-emerald-600/40 px-2 py-0.5 text-[10px] text-emerald-100"
+                  className="rounded bg-[#16a34a] px-2 py-0.5 text-[10px] font-semibold text-[#ffffff]"
                 >
                   Green
                 </button>
@@ -855,13 +912,13 @@ export function StudioInspector({
                       chromaKey: { ...ov.chromaKey!, color: "#0044ff" },
                     })
                   }
-                  className="rounded bg-blue-600/40 px-2 py-0.5 text-[10px] text-blue-100"
+                  className="rounded bg-[#2563eb] px-2 py-0.5 text-[10px] font-semibold text-[#ffffff]"
                 >
                   Blue
                 </button>
               </div>
               <SliderRow
-                label="Intensity / Tolerance"
+                label="Tolerance"
                 value={Math.round((ov.chromaKey.threshold ?? 0.35) * 100)}
                 min={5}
                 max={85}
@@ -897,23 +954,23 @@ export function StudioInspector({
     if (!tx) return null;
 
     return (
-      <div className="space-y-3 p-3 text-xs">
-        <div className="flex items-center justify-between border-b border-white/10 pb-2">
-          <span className="font-semibold text-white">
+      <div className="space-y-3 p-3 text-xs text-[#16233b]">
+        <div className="flex items-center justify-between border-b border-[#e2eaf5] pb-2">
+          <span className="font-semibold text-[#16233b]">
             {tx.isCaption ? "Caption Layer" : "Text Layer"}
           </span>
           <div className="flex gap-1.5">
             <button
               type="button"
               onClick={() => onDuplicateTextLayer(tx.id)}
-              className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-slate-200"
+              className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1 text-[11px] text-[#3b506e]"
             >
               Copy
             </button>
             <button
               type="button"
               onClick={() => onDeleteTextLayer(tx.id)}
-              className="rounded-lg border border-red-500/40 bg-red-500/15 px-2 py-1 text-[11px] text-red-200"
+              className="rounded-lg border border-[#f5c2ca] bg-[#fff0f2] px-2 py-1 text-[11px] font-semibold text-[#b4233b]"
             >
               Delete
             </button>
@@ -924,22 +981,23 @@ export function StudioInspector({
           rows={2}
           value={tx.text}
           onChange={(e) => onUpdateTextLayer(tx.id, { text: e.target.value })}
-          className="w-full rounded-xl border border-white/15 bg-[#121622] px-2.5 py-2 text-xs text-white focus:border-[#e6c88a] focus:outline-none"
+          className={INPUT_CLS}
           placeholder="Type text..."
         />
 
         {/* Quick Style Presets */}
-        <div className="flex flex-wrap gap-1">
+        <div className="grid grid-cols-3 gap-1">
           {TEXT_STYLE_PRESETS.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => onUpdateTextLayer(tx.id, { ...p.patch, stylePreset: p.id })}
-              className={`rounded-md px-2 py-1 text-[10px] font-medium ${
+              className={`rounded-lg border px-1.5 py-1.5 text-[10px] truncate transition ${
                 tx.stylePreset === p.id
-                  ? "bg-[#e6c88a] text-black"
-                  : "bg-white/5 text-slate-300 hover:bg-white/10"
-              }`}
+                  ? "border-[#1e3a5f] ring-2 ring-[#1e3a5f]/30"
+                  : "border-[#d5e0ef]"
+              } ${p.sampleClass ?? ""}`}
+              style={{ backgroundColor: p.sampleBg, color: p.sampleColor }}
             >
               {p.label}
             </button>
@@ -969,13 +1027,13 @@ export function StudioInspector({
 
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
-            <span className="text-[10px] text-slate-400">Font</span>
+            <span className="text-[10px] font-medium text-[#526580]">Font</span>
             <select
               value={tx.fontFamily}
               onChange={(e) =>
                 onUpdateTextLayer(tx.id, { fontFamily: e.target.value as LayerFontFamily })
               }
-              className="w-full rounded-lg border border-white/15 bg-[#121622] px-2 py-1.5 text-[11px] text-white"
+              className={INPUT_CLS}
             >
               <option value="editorial">Editorial Serif</option>
               <option value="modern">Modern Sans</option>
@@ -986,13 +1044,13 @@ export function StudioInspector({
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-[10px] text-slate-400">Animation</span>
+            <span className="text-[10px] font-medium text-[#526580]">Animation</span>
             <select
               value={tx.animation}
               onChange={(e) =>
                 onUpdateTextLayer(tx.id, { animation: e.target.value as TextAnimationStyle })
               }
-              className="w-full rounded-lg border border-white/15 bg-[#121622] px-2 py-1.5 text-[11px] text-white"
+              className={INPUT_CLS}
             >
               <option value="none">None</option>
               <option value="fade">Fade</option>
@@ -1021,7 +1079,9 @@ export function StudioInspector({
             type="button"
             onClick={() => onUpdateTextLayer(tx.id, { bold: !tx.bold })}
             className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${
-              tx.bold ? "bg-[#e6c88a] text-black" : "bg-white/5 text-slate-300"
+              tx.bold
+                ? "bg-[#1e3a5f] text-[#ffffff]"
+                : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e]"
             }`}
           >
             B
@@ -1030,7 +1090,9 @@ export function StudioInspector({
             type="button"
             onClick={() => onUpdateTextLayer(tx.id, { italic: !tx.italic })}
             className={`rounded-md px-2.5 py-1 text-[11px] italic ${
-              tx.italic ? "bg-[#e6c88a] text-black" : "bg-white/5 text-slate-300"
+              tx.italic
+                ? "bg-[#1e3a5f] text-[#ffffff]"
+                : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e]"
             }`}
           >
             I
@@ -1038,8 +1100,10 @@ export function StudioInspector({
           <button
             type="button"
             onClick={() => onUpdateTextLayer(tx.id, { uppercase: !tx.uppercase })}
-            className={`rounded-md px-2 py-1 text-[10px] ${
-              tx.uppercase ? "bg-[#e6c88a] text-black font-semibold" : "bg-white/5 text-slate-300"
+            className={`rounded-md px-2 py-1 text-[10px] font-semibold ${
+              tx.uppercase
+                ? "bg-[#1e3a5f] text-[#ffffff]"
+                : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e]"
             }`}
           >
             AA
@@ -1047,28 +1111,30 @@ export function StudioInspector({
           <button
             type="button"
             onClick={() => onUpdateTextLayer(tx.id, { shadow: !tx.shadow })}
-            className={`rounded-md px-2 py-1 text-[10px] ${
-              tx.shadow ? "bg-[#e6c88a] text-black font-semibold" : "bg-white/5 text-slate-300"
+            className={`rounded-md px-2 py-1 text-[10px] font-semibold ${
+              tx.shadow
+                ? "bg-[#1e3a5f] text-[#ffffff]"
+                : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e]"
             }`}
           >
             Shadow
           </button>
-          <label className="ml-auto flex items-center gap-1 text-[10px] text-slate-300">
+          <label className="ml-auto flex items-center gap-1 text-[10px] font-medium text-[#3b506e]">
             Text
             <input
               type="color"
               value={tx.color}
               onChange={(e) => onUpdateTextLayer(tx.id, { color: e.target.value })}
-              className="h-6 w-6 cursor-pointer rounded border-0 bg-transparent"
+              className="h-6 w-6 cursor-pointer rounded border border-[#cdd9ea] bg-[#ffffff]"
             />
           </label>
-          <label className="flex items-center gap-1 text-[10px] text-slate-300">
+          <label className="flex items-center gap-1 text-[10px] font-medium text-[#3b506e]">
             Bg
             <input
               type="color"
               value={tx.bgColor}
               onChange={(e) => onUpdateTextLayer(tx.id, { bgColor: e.target.value })}
-              className="h-6 w-6 cursor-pointer rounded border-0 bg-transparent"
+              className="h-6 w-6 cursor-pointer rounded border border-[#cdd9ea] bg-[#ffffff]"
             />
           </label>
         </div>
@@ -1109,13 +1175,13 @@ export function StudioInspector({
     if (!st) return null;
 
     return (
-      <div className="space-y-3 p-3 text-xs">
-        <div className="flex items-center justify-between border-b border-white/10 pb-2">
-          <span className="font-semibold text-white">Sticker · {st.label || st.content}</span>
+      <div className="space-y-3 p-3 text-xs text-[#16233b]">
+        <div className="flex items-center justify-between border-b border-[#e2eaf5] pb-2">
+          <span className="font-semibold text-[#16233b]">Sticker · {st.label || st.content}</span>
           <button
             type="button"
             onClick={() => onDeleteSticker(st.id)}
-            className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[11px] text-red-200"
+            className="rounded-lg border border-[#f5c2ca] bg-[#fff0f2] px-2.5 py-1 text-[11px] font-semibold text-[#b4233b]"
           >
             Delete
           </button>
@@ -1126,7 +1192,7 @@ export function StudioInspector({
             type="text"
             value={st.content}
             onChange={(e) => onUpdateSticker(st.id, { content: e.target.value })}
-            className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-xs text-white"
+            className={INPUT_CLS}
             placeholder="Badge label"
           />
         )}
@@ -1180,7 +1246,7 @@ export function StudioInspector({
         </div>
 
         <div className="space-y-1">
-          <span className="text-[11px] text-slate-300">Animation</span>
+          <span className="text-[11px] font-medium text-[#3b506e]">Animation</span>
           <div className="grid grid-cols-3 gap-1">
             {(["none", "pop", "float", "pulse", "bounce", "spin"] as StickerAnimationStyle[]).map(
               (a) => (
@@ -1188,8 +1254,10 @@ export function StudioInspector({
                   key={a}
                   type="button"
                   onClick={() => onUpdateSticker(st.id, { animation: a })}
-                  className={`rounded-md py-1 text-[10px] capitalize ${
-                    st.animation === a ? "bg-[#e6c88a] text-black font-semibold" : "bg-white/5 text-slate-300"
+                  className={`rounded-md py-1 text-[10px] capitalize font-semibold ${
+                    st.animation === a
+                      ? "bg-[#1e3a5f] text-[#ffffff]"
+                      : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e]"
                   }`}
                 >
                   {a}
@@ -1208,16 +1276,32 @@ export function StudioInspector({
     if (!fx) return null;
 
     return (
-      <div className="space-y-3 p-3 text-xs">
-        <div className="flex items-center justify-between border-b border-white/10 pb-2">
-          <span className="font-semibold text-white">Effect · {fx.name}</span>
+      <div className="space-y-3 p-3 text-xs text-[#16233b]">
+        <div className="flex items-center justify-between border-b border-[#e2eaf5] pb-2">
+          <span className="font-semibold text-[#16233b]">Effect · {fx.name}</span>
           <button
             type="button"
             onClick={() => onDeleteEffect(fx.id)}
-            className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[11px] text-red-200"
+            className="rounded-lg border border-[#f5c2ca] bg-[#fff0f2] px-2.5 py-1 text-[11px] font-semibold text-[#b4233b]"
           >
             Delete
           </button>
+        </div>
+
+        <div className="overflow-hidden rounded-xl border border-[#dce5f2] bg-[#ffffff] p-1.5 shadow-2xs">
+          <EffectPreviewThumb
+            mode="effect"
+            effectType={fx.type}
+            intensity={fx.intensity}
+            animate
+            heightClass="h-[96px]"
+          />
+          <div className="mt-1.5 flex items-center justify-between px-1 text-[10px] text-[#526580]">
+            <span>Live effect preview</span>
+            <span className="font-mono font-semibold text-[#1e3a5f]">
+              {Math.round(fx.intensity * 100)}%
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -1267,13 +1351,13 @@ export function StudioInspector({
     if (!aud) return null;
 
     return (
-      <div className="space-y-3 p-3 text-xs">
-        <div className="flex items-center justify-between border-b border-white/10 pb-2">
-          <span className="truncate font-semibold text-white">{aud.name}</span>
+      <div className="space-y-3 p-3 text-xs text-[#16233b]">
+        <div className="flex items-center justify-between border-b border-[#e2eaf5] pb-2">
+          <span className="truncate font-semibold text-[#16233b]">{aud.name}</span>
           <button
             type="button"
             onClick={() => onDeleteAudioClip(aud.id)}
-            className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[11px] text-red-200"
+            className="rounded-lg border border-[#f5c2ca] bg-[#fff0f2] px-2.5 py-1 text-[11px] font-semibold text-[#b4233b]"
           >
             Delete
           </button>
@@ -1335,12 +1419,12 @@ export function StudioInspector({
             onChange={(v) => onUpdateAudioClip(aud.id, { fadeOutSec: v })}
           />
         </div>
-        <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+        <label className="flex items-center gap-2 text-[11px] font-medium text-[#16233b] cursor-pointer">
           <input
             type="checkbox"
             checked={Boolean(aud.muted)}
             onChange={(e) => onUpdateAudioClip(aud.id, { muted: e.target.checked })}
-            className="accent-[#e6c88a]"
+            className="accent-[#1e3a5f]"
           />
           Mute this audio track
         </label>

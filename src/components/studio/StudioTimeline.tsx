@@ -88,13 +88,13 @@ export function StudioTimeline({
   const playheadX = Math.max(0, Math.min(totalSec, currentTime)) * zoomPxPerSec;
 
   return (
-    <div className="flex h-full flex-col bg-[#0d0f15] border-t border-white/10">
+    <div className="flex h-full flex-col bg-[#f4f7fc] border-t border-[#d8e2f0]">
       {/* Slim Timeline Utility Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#11141c] px-2.5 py-1 text-[11px] text-slate-300 shrink-0">
+      <div className="flex items-center justify-between gap-2 border-b border-[#dbe4f0] bg-[#ffffff] px-2.5 py-1 text-[11px] text-[#4e607c] shrink-0">
         <div className="flex items-center gap-2">
-          <span className="font-mono text-white">{currentTime.toFixed(1)}s</span>
-          <span className="text-slate-500">/ {timeline.totalDurationSec.toFixed(1)}s</span>
-          <span className="hidden sm:inline rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
+          <span className="font-mono font-semibold text-[#16233b]">{currentTime.toFixed(1)}s</span>
+          <span className="text-[#72849e]">/ {timeline.totalDurationSec.toFixed(1)}s</span>
+          <span className="hidden sm:inline rounded bg-[#eef3fa] px-1.5 py-0.5 text-[10px] font-medium text-[#3b506e]">
             {project.clips.length} clip{project.clips.length === 1 ? "" : "s"}
           </span>
         </div>
@@ -102,19 +102,19 @@ export function StudioTimeline({
           <button
             type="button"
             onClick={() => onZoomChange(Math.max(24, zoomPxPerSec - 12))}
-            className="flex h-6 w-6 items-center justify-center rounded bg-white/5 text-slate-300 hover:bg-white/10"
+            className="flex h-6 w-6 items-center justify-center rounded border border-[#d8e2f0] bg-[#f7faff] text-[#1e3a5f] hover:bg-[#eaf1fb]"
             title="Zoom out timeline"
             aria-label="Zoom out timeline"
           >
             −
           </button>
-          <span className="w-9 text-center text-[10px] text-slate-400">
+          <span className="w-9 text-center text-[10px] font-medium text-[#526580]">
             {Math.round((zoomPxPerSec / 56) * 100)}%
           </span>
           <button
             type="button"
             onClick={() => onZoomChange(Math.min(130, zoomPxPerSec + 12))}
-            className="flex h-6 w-6 items-center justify-center rounded bg-white/5 text-slate-300 hover:bg-white/10"
+            className="flex h-6 w-6 items-center justify-center rounded border border-[#d8e2f0] bg-[#f7faff] text-[#1e3a5f] hover:bg-[#eaf1fb]"
             title="Zoom in timeline"
             aria-label="Zoom in timeline"
           >
@@ -124,12 +124,12 @@ export function StudioTimeline({
       </div>
 
       {/* Scrollable Multi-Track Body */}
-      <div ref={scrollRef} className="relative flex-1 overflow-auto">
+      <div ref={scrollRef} className="relative flex-1 overflow-auto bg-[#f6f9fd]">
         <div className="relative min-h-full" style={{ width: LEFT_GUTTER + trackWidth + 80 }}>
           {/* Ruler Row */}
-          <div className="sticky top-0 z-20 flex h-6 border-b border-white/10 bg-[#131722]">
+          <div className="sticky top-0 z-20 flex h-6 border-b border-[#d8e2f0] bg-[#eef3fa]">
             <div
-              className="sticky left-0 z-30 flex items-center justify-center border-r border-white/10 bg-[#131722] text-[9px] uppercase tracking-wider text-slate-500 shrink-0"
+              className="sticky left-0 z-30 flex items-center justify-center border-r border-[#d8e2f0] bg-[#eef3fa] text-[9px] font-semibold uppercase tracking-wider text-[#5b6f8c] shrink-0"
               style={{ width: LEFT_GUTTER }}
             >
               Time
@@ -145,7 +145,7 @@ export function StudioTimeline({
               {ticks.map((sec) => (
                 <div
                   key={sec}
-                  className="pointer-events-none absolute top-0 bottom-0 border-l border-white/15 pl-1 text-[9px] font-mono text-slate-400 leading-6"
+                  className="pointer-events-none absolute top-0 bottom-0 border-l border-[#cad6e8] pl-1 text-[9px] font-mono text-[#526580] leading-6"
                   style={{ left: sec * zoomPxPerSec }}
                 >
                   {fmtTick(sec)}
@@ -154,7 +154,7 @@ export function StudioTimeline({
               {beatMarks.map((bt, idx) => (
                 <div
                   key={idx}
-                  className="pointer-events-none absolute bottom-0.5 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#e6c88a]/80"
+                  className="pointer-events-none absolute bottom-0.5 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#c68f32]"
                   style={{ left: bt * zoomPxPerSec }}
                   title="Detected music beat"
                 />
@@ -163,30 +163,30 @@ export function StudioTimeline({
           </div>
 
           {/* Track Rows Container */}
-          <div className="relative divide-y divide-white/5">
+          <div className="relative divide-y divide-[#e2eaf5]">
             {/* Playhead line spanning all tracks */}
             <div
-              className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-[#e6c88a] shadow-[0_0_8px_rgba(230,200,138,0.8)]"
+              className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-[#1e3a5f] shadow-[0_0_8px_rgba(30,58,95,0.4)]"
               style={{ left: LEFT_GUTTER + playheadX }}
             >
-              <div className="absolute -top-6 -left-[6px] h-3.5 w-3.5 rounded-sm bg-[#e6c88a] shadow" />
+              <div className="absolute -top-6 -left-[6px] h-3.5 w-3.5 rounded-sm bg-[#1e3a5f] shadow" />
             </div>
 
             {/* 1. MAIN VIDEO / PHOTO TRACK */}
             <div className="flex min-h-[54px] items-center">
               <div
-                className="sticky left-0 z-20 flex h-[54px] flex-col items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-slate-400 shrink-0"
+                className="sticky left-0 z-20 flex h-[54px] flex-col items-center justify-center border-r border-[#d8e2f0] bg-[#f0f5fc] text-[9px] font-semibold text-[#1e3a5f] shrink-0"
                 style={{ width: LEFT_GUTTER }}
               >
                 <span>Main</span>
-                <span className="text-[8px] text-slate-500">Video</span>
+                <span className="text-[8px] font-normal text-[#657996]">Video</span>
               </div>
               <div className="relative h-[54px] flex-1">
                 {project.clips.length === 0 ? (
                   <button
                     type="button"
                     onClick={onAddMediaClick}
-                    className="absolute left-2 top-2 bottom-2 flex items-center gap-1.5 rounded-lg border border-dashed border-[#e6c88a]/50 bg-[#e6c88a]/10 px-3 text-xs font-medium text-[#e6c88a] hover:bg-[#e6c88a]/20"
+                    className="absolute left-2 top-2 bottom-2 flex items-center gap-1.5 rounded-lg border border-dashed border-[#1e3a5f]/45 bg-[#e6effb] px-3 text-xs font-semibold text-[#1e3a5f] hover:bg-[#d8e6fa]"
                   >
                     + Add Photos or Videos
                   </button>
@@ -200,7 +200,7 @@ export function StudioTimeline({
                         return (
                           <div
                             key={`outro-${segIdx}`}
-                            className="absolute top-1.5 bottom-1.5 flex items-center justify-center rounded-lg border border-[#e6c88a]/35 bg-[#e6c88a]/15 px-1.5 text-[10px] font-medium text-[#e6c88a] overflow-hidden"
+                            className="absolute top-1.5 bottom-1.5 flex items-center justify-center rounded-lg border border-[#e3c894] bg-[#fdf5e4] px-1.5 text-[10px] font-semibold text-[#855a18] overflow-hidden"
                             style={{ left, width: Math.max(24, width - 2) }}
                           >
                             <span className="truncate">Outro</span>
@@ -223,15 +223,15 @@ export function StudioTimeline({
                             }
                             className={`absolute top-1.5 bottom-1.5 flex flex-col justify-center rounded-lg border px-2 text-left overflow-hidden transition ${
                               isSel
-                                ? "border-[#e6c88a] bg-[#2a2417] ring-1 ring-[#e6c88a]"
-                                : "border-amber-400/40 bg-amber-950/50 hover:border-amber-300/70"
+                                ? "border-[#1e3a5f] bg-[#fbe9c5] ring-2 ring-[#1e3a5f]/40"
+                                : "border-[#e6c27b] bg-[#fef4df] hover:border-[#c99535]"
                             }`}
                             style={{ left, width: Math.max(28, width - 2) }}
                           >
-                            <span className="truncate text-[10px] font-semibold text-amber-200">
+                            <span className="truncate text-[10px] font-semibold text-[#7a4f10]">
                               Before &amp; After
                             </span>
-                            <span className="text-[9px] text-amber-200/70">
+                            <span className="text-[9px] text-[#9b6c22]">
                               {seg.durationSec.toFixed(1)}s
                             </span>
                           </button>
@@ -249,8 +249,8 @@ export function StudioTimeline({
                             onClick={() => onSelect({ kind: "clip", id: clip.id })}
                             className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 rounded-lg border px-1.5 text-left overflow-hidden transition ${
                               isSel
-                                ? "border-[#e6c88a] bg-[#232b3d] ring-1 ring-[#e6c88a]"
-                                : "border-sky-400/35 bg-[#162033] hover:border-sky-300/60"
+                                ? "border-[#1e3a5f] bg-[#d6e7ff] ring-2 ring-[#1e3a5f]/35"
+                                : "border-[#b9d3f5] bg-[#e8f2ff] hover:border-[#7daae6]"
                             }`}
                             style={{ left, width: Math.max(28, width - 2) }}
                           >
@@ -259,27 +259,27 @@ export function StudioTimeline({
                               <img
                                 src={clip.objectUrl}
                                 alt=""
-                                className="h-7 w-5 shrink-0 rounded object-cover opacity-90"
+                                className="h-7 w-5 shrink-0 rounded object-cover"
                               />
                             )}
                             <div className="min-w-0 flex-1">
-                              <div className="truncate text-[10px] font-medium text-white">
+                              <div className="truncate text-[10px] font-semibold text-[#16233b]">
                                 {clip.name}
                               </div>
-                              <div className="flex items-center gap-1 text-[9px] text-slate-300/80">
+                              <div className="flex items-center gap-1 text-[9px] text-[#455b7a]">
                                 <span>{seg.durationSec.toFixed(1)}s</span>
                                 {(clip.speed ?? 1) !== 1 && (
-                                  <span className="rounded bg-[#e6c88a]/25 px-1 text-[#e6c88a]">
+                                  <span className="rounded bg-[#1e3a5f] px-1 text-[#ffffff]">
                                     {clip.speed}×
                                   </span>
                                 )}
                                 {clip.reversed && (
-                                  <span className="rounded bg-purple-500/30 px-1 text-purple-200">
+                                  <span className="rounded bg-[#7c3aed] px-1 text-[#ffffff]">
                                     REV
                                   </span>
                                 )}
                                 {(clip.keyframes?.length ?? 0) > 0 && (
-                                  <span className="text-[#e6c88a]">◆</span>
+                                  <span className="text-[#b88224]">◆</span>
                                 )}
                               </div>
                             </div>
@@ -295,7 +295,7 @@ export function StudioTimeline({
                               }}
                               title="Edit transition"
                               aria-label={`Transition before ${clip.name}`}
-                              className="absolute top-1/2 z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md border border-white/30 bg-[#121622] text-[9px] font-bold text-[#e6c88a] shadow hover:scale-110 hover:border-[#e6c88a]"
+                              className="absolute top-1/2 z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md border border-[#c7d6eb] bg-[#ffffff] text-[9px] font-bold text-[#b88224] shadow-sm hover:scale-110 hover:border-[#1e3a5f]"
                               style={{ left }}
                             >
                               ✦
@@ -309,7 +309,7 @@ export function StudioTimeline({
                     <button
                       type="button"
                       onClick={onAddMediaClick}
-                      className="absolute top-2 bottom-2 flex w-9 items-center justify-center rounded-lg border border-dashed border-white/25 bg-white/5 text-sm font-semibold text-white/80 hover:border-[#e6c88a] hover:text-[#e6c88a]"
+                      className="absolute top-2 bottom-2 flex w-9 items-center justify-center rounded-lg border border-dashed border-[#9db4d4] bg-[#ffffff] text-sm font-semibold text-[#1e3a5f] hover:border-[#1e3a5f] hover:bg-[#eaf2fc]"
                       style={{ left: timeline.totalDurationSec * zoomPxPerSec + 6 }}
                       title="Add photo or video"
                       aria-label="Add photo or video"
@@ -325,7 +325,7 @@ export function StudioTimeline({
             {overlays.length > 0 && (
               <div className="flex h-9 items-center">
                 <div
-                  className="sticky left-0 z-20 flex h-9 items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-cyan-300/90 shrink-0"
+                  className="sticky left-0 z-20 flex h-9 items-center justify-center border-r border-[#d8e2f0] bg-[#f0f5fc] text-[9px] font-semibold text-[#0e6b7e] shrink-0"
                   style={{ width: LEFT_GUTTER }}
                 >
                   Overlay
@@ -338,10 +338,10 @@ export function StudioTimeline({
                         key={ov.id}
                         type="button"
                         onClick={() => onSelect({ kind: "overlay", id: ov.id })}
-                        className={`absolute top-1 bottom-1 flex items-center gap-1 rounded-md border px-2 text-[10px] overflow-hidden ${
+                        className={`absolute top-1 bottom-1 flex items-center gap-1 rounded-md border px-2 text-[10px] font-medium overflow-hidden ${
                           isSel
-                            ? "border-[#e6c88a] bg-cyan-900/80 text-white ring-1 ring-[#e6c88a]"
-                            : "border-cyan-400/40 bg-cyan-950/70 text-cyan-100"
+                            ? "border-[#1e3a5f] bg-[#bdeef7] text-[#083c47] ring-1 ring-[#1e3a5f]"
+                            : "border-[#91dce9] bg-[#dff7fb] text-[#0c5363]"
                         }`}
                         style={{
                           left: ov.startSec * zoomPxPerSec,
@@ -360,7 +360,7 @@ export function StudioTimeline({
             {textLayers.length > 0 && (
               <div className="flex h-9 items-center">
                 <div
-                  className="sticky left-0 z-20 flex h-9 items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-rose-300/90 shrink-0"
+                  className="sticky left-0 z-20 flex h-9 items-center justify-center border-r border-[#d8e2f0] bg-[#f0f5fc] text-[9px] font-semibold text-[#a62655] shrink-0"
                   style={{ width: LEFT_GUTTER }}
                 >
                   Text
@@ -373,10 +373,10 @@ export function StudioTimeline({
                         key={tx.id}
                         type="button"
                         onClick={() => onSelect({ kind: "text", id: tx.id })}
-                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] overflow-hidden ${
+                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] font-medium overflow-hidden ${
                           isSel
-                            ? "border-[#e6c88a] bg-rose-900/80 text-white ring-1 ring-[#e6c88a]"
-                            : "border-rose-400/40 bg-rose-950/70 text-rose-100"
+                            ? "border-[#1e3a5f] bg-[#f9ccdc] text-[#6d1234] ring-1 ring-[#1e3a5f]"
+                            : "border-[#f3b1c9] bg-[#fde6ef] text-[#8a1c46]"
                         }`}
                         style={{
                           left: tx.startSec * zoomPxPerSec,
@@ -398,7 +398,7 @@ export function StudioTimeline({
             {stickers.length > 0 && (
               <div className="flex h-8 items-center">
                 <div
-                  className="sticky left-0 z-20 flex h-8 items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-amber-300/90 shrink-0"
+                  className="sticky left-0 z-20 flex h-8 items-center justify-center border-r border-[#d8e2f0] bg-[#f0f5fc] text-[9px] font-semibold text-[#9a6012] shrink-0"
                   style={{ width: LEFT_GUTTER }}
                 >
                   Stickers
@@ -411,10 +411,10 @@ export function StudioTimeline({
                         key={st.id}
                         type="button"
                         onClick={() => onSelect({ kind: "sticker", id: st.id })}
-                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] overflow-hidden ${
+                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] font-medium overflow-hidden ${
                           isSel
-                            ? "border-[#e6c88a] bg-amber-900/80 text-white ring-1 ring-[#e6c88a]"
-                            : "border-amber-400/40 bg-amber-950/70 text-amber-100"
+                            ? "border-[#1e3a5f] bg-[#fde09b] text-[#693f07] ring-1 ring-[#1e3a5f]"
+                            : "border-[#f3cf7c] bg-[#fef3d2] text-[#804f0c]"
                         }`}
                         style={{
                           left: st.startSec * zoomPxPerSec,
@@ -433,7 +433,7 @@ export function StudioTimeline({
             {effects.length > 0 && (
               <div className="flex h-8 items-center">
                 <div
-                  className="sticky left-0 z-20 flex h-8 items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-violet-300/90 shrink-0"
+                  className="sticky left-0 z-20 flex h-8 items-center justify-center border-r border-[#d8e2f0] bg-[#f0f5fc] text-[9px] font-semibold text-[#6432b3] shrink-0"
                   style={{ width: LEFT_GUTTER }}
                 >
                   Effects
@@ -446,10 +446,10 @@ export function StudioTimeline({
                         key={fx.id}
                         type="button"
                         onClick={() => onSelect({ kind: "effect", id: fx.id })}
-                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] overflow-hidden ${
+                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] font-medium overflow-hidden ${
                           isSel
-                            ? "border-[#e6c88a] bg-violet-900/80 text-white ring-1 ring-[#e6c88a]"
-                            : "border-violet-400/40 bg-violet-950/70 text-violet-100"
+                            ? "border-[#1e3a5f] bg-[#dfd0fd] text-[#3d1580] ring-1 ring-[#1e3a5f]"
+                            : "border-[#ccb5fa] bg-[#efe7fe] text-[#5523a6]"
                         }`}
                         style={{
                           left: fx.startSec * zoomPxPerSec,
@@ -468,7 +468,7 @@ export function StudioTimeline({
             {(project.music || audioTracks.length > 0) && (
               <div className="flex min-h-[38px] items-center">
                 <div
-                  className="sticky left-0 z-20 flex h-[38px] items-center justify-center border-r border-white/10 bg-[#0f121a] text-[9px] font-medium text-emerald-300/90 shrink-0"
+                  className="sticky left-0 z-20 flex h-[38px] items-center justify-center border-r border-[#d8e2f0] bg-[#f0f5fc] text-[9px] font-semibold text-[#116e51] shrink-0"
                   style={{ width: LEFT_GUTTER }}
                 >
                   Audio
@@ -476,7 +476,7 @@ export function StudioTimeline({
                 <div className="relative h-[38px] flex-1">
                   {project.music && (
                     <div
-                      className="absolute top-1 bottom-1 flex items-center rounded-md border border-emerald-400/40 bg-emerald-950/70 px-2 text-[10px] text-emerald-100 overflow-hidden"
+                      className="absolute top-1 bottom-1 flex items-center rounded-md border border-[#96dfc2] bg-[#def7ed] px-2 text-[10px] font-medium text-[#0e5a41] overflow-hidden"
                       style={{
                         left: 0,
                         width: Math.max(40, timeline.totalDurationSec * zoomPxPerSec),
@@ -495,10 +495,10 @@ export function StudioTimeline({
                         key={aud.id}
                         type="button"
                         onClick={() => onSelect({ kind: "audio", id: aud.id })}
-                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] overflow-hidden ${
+                        className={`absolute top-1 bottom-1 flex items-center rounded-md border px-2 text-[10px] font-medium overflow-hidden ${
                           isSel
-                            ? "border-[#e6c88a] bg-teal-800/90 text-white ring-1 ring-[#e6c88a]"
-                            : "border-teal-400/50 bg-teal-950/85 text-teal-100"
+                            ? "border-[#1e3a5f] bg-[#b9efe4] text-[#09473a] ring-1 ring-[#1e3a5f]"
+                            : "border-[#8edbcf] bg-[#daf7f2] text-[#0d5d4e]"
                         }`}
                         style={{
                           left: aud.startSec * zoomPxPerSec,

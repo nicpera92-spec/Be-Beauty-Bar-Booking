@@ -66,9 +66,9 @@ import type {
   StudioTextLayer,
   TemplateId,
   TimingMode,
-  TransitionStyle,
   VideoEffectType,
 } from "@/lib/studio/types";
+import { EffectPreviewThumb } from "./EffectPreviewThumb";
 import { StudioCanvas, type StudioCanvasHandle } from "./StudioCanvas";
 import {
   FILTER_OPTIONS,
@@ -131,13 +131,13 @@ const EMOJI_STICKERS = [
 
 const BADGE_STICKERS = [
   { text: "NEW", bg: "#e6c88a", fg: "#0b0d14" },
-  { text: "BOOK NOW", bg: "#0f172a", fg: "#e6c88a" },
-  { text: "BEFORE", bg: "#1e293b", fg: "#ffffff" },
+  { text: "BOOK NOW", bg: "#1e3a5f", fg: "#ffffff" },
+  { text: "BEFORE", bg: "#334155", fg: "#ffffff" },
   { text: "AFTER", bg: "#e6c88a", fg: "#0b0d14" },
   { text: "LIMITED SLOTS", bg: "#9f1239", fg: "#ffffff" },
   { text: "VIP GLOW", bg: "#d4b483", fg: "#0b0d14" },
-  { text: "LINK IN BIO", bg: "#ffffff", fg: "#0b0d14" },
-  { text: "BBBAR.CO.UK", bg: "#0b0d14", fg: "#e6c88a" },
+  { text: "LINK IN BIO", bg: "#ffffff", fg: "#1e3a5f" },
+  { text: "BBBAR.CO.UK", bg: "#0f172a", fg: "#e6c88a" },
 ];
 
 const ADJUST_SLIDERS: {
@@ -175,6 +175,9 @@ const DOCK_TOOLS: { id: StudioToolTab; label: string; icon: string }[] = [
   { id: "templates", label: "Templates", icon: "❖" },
   { id: "brand", label: "Brand", icon: "♛" },
 ];
+
+const FIELD_CLS =
+  "w-full rounded-lg border border-[#cdd9ea] bg-[#ffffff] px-2.5 py-1.5 text-[11px] text-[#16233b] placeholder:text-[#8697b0] focus:border-[#1e3a5f] focus:outline-none";
 
 interface CapCutStudioProps {
   services: StudioServiceOption[];
@@ -259,6 +262,9 @@ export function CapCutStudio({
   const [fullscreenPreview, setFullscreenPreview] = useState(false);
   const [isPopout, setIsPopout] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
+  const [useStockPreview, setUseStockPreview] = useState(true);
+  const [hoveredEffectType, setHoveredEffectType] = useState<VideoEffectType | null>(null);
+  const [effectCategory, setEffectCategory] = useState<string>("All");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -306,6 +312,11 @@ export function CapCutStudio({
   const exportAbortRef = useRef<AbortController | null>(null);
 
   const timeline = useMemo(() => computeTimeline(project), [project]);
+  const firstImageUrl = useMemo(
+    () => project.clips.find((c) => c.kind === "image")?.objectUrl,
+    [project.clips]
+  );
+  const thumbSourceUrl = useStockPreview ? undefined : firstImageUrl;
 
   const showToast = useCallback((type: "ok" | "error" | "info", text: string) => {
     setNotice({ type, text });
@@ -313,7 +324,7 @@ export function CapCutStudio({
 
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(null), 4200);
+    const t = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(t);
   }, [notice]);
 
@@ -324,7 +335,6 @@ export function CapCutStudio({
     }
   }, []);
 
-  // Load saved library & brand kit once
   const refreshLibrary = useCallback(async () => {
     try {
       const [projs, presets] = await Promise.all([listSavedProjects(), listTemplatePresets()]);
@@ -349,7 +359,6 @@ export function CapCutStudio({
       .catch(() => {});
   }, [refreshLibrary]);
 
-  // Sync brand props once loaded
   useEffect(() => {
     if (!businessName && !instagramHandle) return;
     setProject((prev) => ({
@@ -366,7 +375,6 @@ export function CapCutStudio({
     }));
   }, [businessName, instagramHandle]);
 
-  // Detect export capabilities when export modal opens or aspect/fps changes
   useEffect(() => {
     if (!showExportModal) return;
     void detectExportCapabilities(exportRes, project.aspectRatio ?? "9:16", project.fps ?? 30)
@@ -374,7 +382,6 @@ export function CapCutStudio({
       .catch(() => {});
   }, [showExportModal, exportRes, project.aspectRatio, project.fps]);
 
-  // Keyboard shortcuts (Desktop CapCut muscle memory)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -413,7 +420,6 @@ export function CapCutStudio({
   const handleOpenInNewWindow = () => {
     if (typeof window === "undefined") return;
     try {
-      // Hand off admin session token briefly via localStorage so a fresh tab/window stays authenticated
       const tok = sessionStorage.getItem("admin-token");
       const role = sessionStorage.getItem("admin-role");
       if (tok) {
@@ -472,7 +478,7 @@ export function CapCutStudio({
         updatedAt: Date.now(),
       }));
       setSelection({ kind: "overlay", id: ov.id });
-      showToast("ok", "Overlay added! Drag it on the preview or adjust mask & Chroma Key.");
+      showToast("ok", "Overlay added! Drag it on the video or adjust Mask & Chroma Key.");
     } catch {
       showToast("error", "Could not load overlay file.");
     }
@@ -713,7 +719,6 @@ export function CapCutStudio({
     handleUpdateClip(clipId, { keyframes: [] });
   };
 
-  // Text Layers
   const handleAddTextLayer = (presetId?: string) => {
     const preset = TEXT_STYLE_PRESETS.find((p) => p.id === presetId);
     const layer: StudioTextLayer = {
@@ -896,7 +901,9 @@ export function CapCutStudio({
         continuous: boolean;
         interimResults: boolean;
         lang: string;
-        onresult: (ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void;
+        onresult: (ev: {
+          results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+        }) => void;
         onerror: () => void;
         onend: () => void;
         start: () => void;
@@ -906,7 +913,9 @@ export function CapCutStudio({
         continuous: boolean;
         interimResults: boolean;
         lang: string;
-        onresult: (ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void;
+        onresult: (ev: {
+          results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+        }) => void;
         onerror: () => void;
         onend: () => void;
         start: () => void;
@@ -915,7 +924,10 @@ export function CapCutStudio({
     };
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Ctor) {
-      showToast("info", "Browser live speech recognition is unavailable here — paste script below to auto-time captions.");
+      showToast(
+        "info",
+        "Live dictation is unavailable in this browser — paste your lines below to auto-time captions."
+      );
       return;
     }
     const rec = new Ctor();
@@ -928,7 +940,9 @@ export function CapCutStudio({
         if (ev.results[i].isFinal) finals.push(ev.results[i][0].transcript.trim());
       }
       if (finals.length > 0) {
-        setCaptionScript((prev) => (prev ? `${prev}\n${finals[finals.length - 1]}` : finals[finals.length - 1]));
+        setCaptionScript((prev) =>
+          prev ? `${prev}\n${finals[finals.length - 1]}` : finals[finals.length - 1]
+        );
       }
     };
     rec.onerror = () => setIsDictating(false);
@@ -986,7 +1000,6 @@ export function CapCutStudio({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Direct drag on canvas for selected layer
   const handleMoveLayerOnCanvas = useCallback(
     (target: SelectionTarget, x: number, y: number) => {
       if (target.kind === "text") {
@@ -1119,7 +1132,6 @@ export function CapCutStudio({
     }
   };
 
-  // Helper to open a tool on both desktop & mobile
   const openTool = (tool: StudioToolTab) => {
     setDesktopTool(tool);
     setMobileSheet((prev) => (prev === tool ? "timeline" : tool));
@@ -1127,9 +1139,6 @@ export function CapCutStudio({
 
   const handleSelectOnTimeline = (target: SelectionTarget) => {
     setSelection(target);
-    if (target.kind !== "none") {
-      // On mobile keep timeline visible unless user taps Edit, or allow instant edit
-    }
   };
 
   const handleSelectTransitionForClip = (clipId: string) => {
@@ -1241,7 +1250,7 @@ export function CapCutStudio({
     />
   );
 
-  // Render content for whichever Tool Drawer is active (shared between Desktop Left Drawer & Mobile Bottom Sheet)
+  // ── SHARED TOOL DRAWERS ─────────────────────────────────────────────────────
   const renderToolDrawer = (activeTool: StudioToolTab) => {
     switch (activeTool) {
       case "edit":
@@ -1249,11 +1258,11 @@ export function CapCutStudio({
 
       case "media":
         return (
-          <div className="space-y-3 p-3 text-xs">
+          <div className="space-y-3 p-3 text-xs text-[#16233b]">
             <button
               type="button"
               onClick={() => mediaInputRef.current?.click()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#e6c88a]/60 bg-[#e6c88a]/10 py-3 font-semibold text-[#e6c88a] hover:bg-[#e6c88a]/20"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#1e3a5f]/40 bg-[#edf3fc] py-3 font-semibold text-[#1e3a5f] hover:bg-[#dfeafb] transition"
             >
               + Import Photos &amp; Videos
             </button>
@@ -1262,24 +1271,27 @@ export function CapCutStudio({
               <button
                 type="button"
                 onClick={handleSplitAtPlayhead}
-                className="rounded-lg border border-white/10 bg-white/5 py-2 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]/50"
+                className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] py-2 text-[11px] font-medium text-[#16233b] hover:border-[#1e3a5f] hover:bg-[#f2f6fc]"
               >
                 ✂ Split at Playhead
               </button>
               <button
                 type="button"
                 onClick={() => void handleFreezeFrame()}
-                className="rounded-lg border border-white/10 bg-white/5 py-2 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]/50"
+                className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] py-2 text-[11px] font-medium text-[#16233b] hover:border-[#1e3a5f] hover:bg-[#f2f6fc]"
               >
                 ❄ Freeze Frame
               </button>
             </div>
 
             {project.clips.length === 0 ? (
-              <p className="rounded-xl border border-white/10 bg-white/[0.02] p-3 text-center text-[11px] text-slate-400">
-                Upload photos or videos to start editing. Everything processes locally on your
-                device with zero watermarks.
-              </p>
+              <div className="rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-3.5 text-center space-y-1">
+                <p className="font-semibold text-[#1e3a5f]">Ready to create</p>
+                <p className="text-[11px] text-[#526580] leading-relaxed">
+                  Add photos or videos from your camera roll. Everything edits &amp; exports
+                  privately on your device with zero watermarks.
+                </p>
+              </div>
             ) : (
               <div className="space-y-1.5">
                 {project.clips.map((clip, i) => {
@@ -1287,21 +1299,30 @@ export function CapCutStudio({
                   return (
                     <div
                       key={clip.id}
-                      onClick={() => {
-                        setSelection({ kind: "clip", id: clip.id });
-                      }}
+                      onClick={() => setSelection({ kind: "clip", id: clip.id })}
                       className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2 transition ${
                         isSel
-                          ? "border-[#e6c88a] bg-[#e6c88a]/10"
-                          : "border-white/10 bg-white/[0.03] hover:border-white/25"
+                          ? "border-[#1e3a5f] bg-[#e9f2ff] ring-1 ring-[#1e3a5f]/25"
+                          : "border-[#dce5f2] bg-[#ffffff] hover:border-[#9eb7da]"
                       }`}
                     >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/10 text-[10px] font-bold text-[#e6c88a]">
-                        {i + 1}
-                      </span>
+                      {clip.kind === "image" ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={clip.objectUrl}
+                          alt=""
+                          className="h-8 w-8 shrink-0 rounded-lg object-cover border border-[#d5e0ef]"
+                        />
+                      ) : (
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e6effb] text-xs font-bold text-[#1e3a5f]">
+                          ▶
+                        </span>
+                      )}
                       <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium text-white">{clip.name}</div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="truncate font-semibold text-[#16233b]">
+                          {i + 1}. {clip.name}
+                        </div>
+                        <div className="text-[10px] text-[#5b6f8c]">
                           {clip.kind.toUpperCase()}
                           {clip.speed && clip.speed !== 1 ? ` · ${clip.speed}×` : ""}
                           {clip.reversed ? " · REV" : ""}
@@ -1314,7 +1335,7 @@ export function CapCutStudio({
                           setSelection({ kind: "clip", id: clip.id });
                           setMobileSheet("edit");
                         }}
-                        className="rounded-md bg-white/10 px-2 py-1 text-[10px] text-slate-200"
+                        className="rounded-lg border border-[#cdd9ea] bg-[#f4f7fc] px-2.5 py-1 text-[10px] font-semibold text-[#1e3a5f] hover:bg-[#e5eefb]"
                       >
                         Edit
                       </button>
@@ -1328,15 +1349,14 @@ export function CapCutStudio({
 
       case "audio":
         return (
-          <div className="space-y-3.5 p-3 text-xs">
-            {/* Primary Music */}
-            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+          <div className="space-y-3.5 p-3 text-xs text-[#16233b]">
+            <div className="space-y-2 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-white">Soundtrack / Music</span>
+                <span className="font-semibold text-[#16233b]">Soundtrack / Music</span>
                 <button
                   type="button"
                   onClick={() => musicInputRef.current?.click()}
-                  className="rounded-lg bg-[#e6c88a] px-2.5 py-1 text-[10px] font-semibold text-[#0b0d14]"
+                  className="rounded-lg bg-[#1e3a5f] px-2.5 py-1 text-[10px] font-semibold text-[#ffffff] hover:bg-[#2a4d7d]"
                 >
                   {project.music ? "Replace" : "+ Upload Audio"}
                 </button>
@@ -1344,22 +1364,24 @@ export function CapCutStudio({
               {project.music && (
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="truncate text-emerald-300">
+                    <span className="truncate font-medium text-[#0e6649]">
                       ♪ {project.music.name}
                       {project.music.detectedBpm ? ` (${project.music.detectedBpm} BPM)` : ""}
                     </span>
                     <button
                       type="button"
                       onClick={() => updateProject((p) => ({ ...p, music: null }))}
-                      className="text-red-300 hover:underline"
+                      className="font-semibold text-[#b4233b] hover:underline"
                     >
                       Remove
                     </button>
                   </div>
                   <label className="block space-y-1">
-                    <div className="flex justify-between text-[10px] text-slate-300">
+                    <div className="flex justify-between text-[10px] text-[#3b506e]">
                       <span>Music Volume</span>
-                      <span>{Math.round(project.music.volume * 100)}%</span>
+                      <span className="font-mono font-semibold text-[#1e3a5f]">
+                        {Math.round(project.music.volume * 100)}%
+                      </span>
                     </div>
                     <input
                       type="range"
@@ -1371,13 +1393,15 @@ export function CapCutStudio({
                           p.music ? { ...p, music: { ...p.music, volume: +e.target.value / 100 } } : p
                         )
                       }
-                      className="h-1.5 w-full accent-[#e6c88a]"
+                      className="h-1.5 w-full rounded-full bg-[#d8e3f2] accent-[#1e3a5f]"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <div className="flex justify-between text-[10px] text-slate-300">
+                    <div className="flex justify-between text-[10px] text-[#3b506e]">
                       <span>Start Offset</span>
-                      <span>{project.music.startOffset.toFixed(1)}s</span>
+                      <span className="font-mono font-semibold text-[#1e3a5f]">
+                        {project.music.startOffset.toFixed(1)}s
+                      </span>
                     </div>
                     <input
                       type="range"
@@ -1390,33 +1414,32 @@ export function CapCutStudio({
                           p.music ? { ...p, music: { ...p.music, startOffset: +e.target.value } } : p
                         )
                       }
-                      className="h-1.5 w-full accent-[#e6c88a]"
+                      className="h-1.5 w-full rounded-full bg-[#d8e3f2] accent-[#1e3a5f]"
                     />
                   </label>
                 </div>
               )}
-              <label className="flex items-center gap-2 pt-1 text-[11px] text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 pt-1 text-[11px] font-medium text-[#3b506e] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={project.keepClipAudio}
                   onChange={(e) =>
                     updateProject((p) => ({ ...p, keepClipAudio: e.target.checked }))
                   }
-                  className="accent-[#e6c88a]"
+                  className="accent-[#1e3a5f]"
                 />
                 Keep original video clip audio
               </label>
             </div>
 
-            {/* Voiceover & Extra Audio */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => void handleToggleVoiceover()}
                 className={`rounded-xl border py-2.5 px-2 text-[11px] font-semibold transition ${
                   isRecordingVo
-                    ? "border-red-400 bg-red-600 text-white animate-pulse"
-                    : "border-white/15 bg-white/5 text-white hover:border-[#e6c88a]"
+                    ? "border-[#dc2626] bg-[#dc2626] text-[#ffffff] animate-pulse"
+                    : "border-[#cdd9ea] bg-[#ffffff] text-[#16233b] hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
                 }`}
               >
                 {isRecordingVo ? `■ Stop VO (${voSeconds.toFixed(1)}s)` : "🎙 Record Voiceover"}
@@ -1424,36 +1447,37 @@ export function CapCutStudio({
               <button
                 type="button"
                 onClick={() => extraAudioInputRef.current?.click()}
-                className="rounded-xl border border-white/15 bg-white/5 py-2.5 px-2 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]"
+                className="rounded-xl border border-[#cdd9ea] bg-[#ffffff] py-2.5 px-2 text-[11px] font-semibold text-[#16233b] hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
               >
                 + Layer Audio Track
               </button>
             </div>
 
-            {/* Built-in Royalty-Free Sound Effects (SFX) */}
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Built-in Sound Effects (Tap + to add at {currentTime.toFixed(1)}s)
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                Built-in Sound Effects (Play ▶ or Add at {currentTime.toFixed(1)}s)
               </div>
               <div className="space-y-1">
                 {SFX_PRESETS.map((sfx) => (
                   <div
                     key={sfx.id}
-                    className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5"
+                    className="flex items-center justify-between rounded-lg border border-[#dce5f2] bg-[#ffffff] px-2.5 py-1.5"
                   >
                     <button
                       type="button"
                       onClick={() => handlePreviewSfx(sfx.id)}
-                      className="flex items-center gap-2 text-left text-[11px] text-slate-100 hover:text-[#e6c88a]"
+                      className="flex items-center gap-2 text-left text-[11px] font-medium text-[#16233b] hover:text-[#1e3a5f]"
                     >
-                      <span>▶</span>
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#eaf1fb] text-[9px] text-[#1e3a5f]">
+                        ▶
+                      </span>
                       <span>{sfx.name}</span>
-                      <span className="text-[9px] text-slate-500">{sfx.category}</span>
+                      <span className="text-[9px] text-[#6a7d99]">{sfx.category}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleAddSfxToTimeline(sfx.id)}
-                      className="rounded-md bg-[#e6c88a]/20 px-2 py-0.5 text-[10px] font-semibold text-[#e6c88a] hover:bg-[#e6c88a]/35"
+                      className="rounded-md bg-[#eef4fc] border border-[#c6d6ee] px-2 py-0.5 text-[10px] font-semibold text-[#1e3a5f] hover:bg-[#1e3a5f] hover:text-[#ffffff] transition"
                     >
                       + Add
                     </button>
@@ -1466,18 +1490,18 @@ export function CapCutStudio({
 
       case "text":
         return (
-          <div className="space-y-3 p-3 text-xs">
+          <div className="space-y-3 p-3 text-xs text-[#16233b]">
             <button
               type="button"
               onClick={() => handleAddTextLayer("luxury-gold")}
-              className="w-full rounded-xl bg-[#e6c88a] py-2.5 font-semibold text-[#0b0d14] hover:opacity-95"
+              className="w-full rounded-xl bg-[#1e3a5f] py-2.5 font-semibold text-[#ffffff] shadow-sm hover:bg-[#294c7a]"
             >
               + Add Text at {currentTime.toFixed(1)}s
             </button>
 
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Quick Text Templates
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                Visual Text Styles (Tap to add)
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {TEXT_STYLE_PRESETS.map((p) => (
@@ -1485,9 +1509,10 @@ export function CapCutStudio({
                     key={p.id}
                     type="button"
                     onClick={() => handleAddTextLayer(p.id)}
-                    className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2 text-left text-[11px] font-medium text-slate-100 hover:border-[#e6c88a]/60"
+                    className={`flex h-11 items-center justify-center rounded-xl border border-[#cdd9ea] px-2 text-center text-[11px] shadow-2xs transition hover:scale-[1.02] hover:border-[#1e3a5f] ${p.sampleClass ?? ""}`}
+                    style={{ backgroundColor: p.sampleBg, color: p.sampleColor }}
                   >
-                    + {p.label}
+                    {p.label}
                   </button>
                 ))}
               </div>
@@ -1495,7 +1520,7 @@ export function CapCutStudio({
 
             {(project.textLayers?.length ?? 0) > 0 && (
               <div className="space-y-1">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                   Active Text Layers
                 </div>
                 {(project.textLayers ?? []).map((tx) => (
@@ -1508,12 +1533,12 @@ export function CapCutStudio({
                     }}
                     className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left ${
                       selection.kind === "text" && selection.id === tx.id
-                        ? "border-[#e6c88a] bg-[#e6c88a]/15 text-white"
-                        : "border-white/10 bg-white/[0.03] text-slate-200"
+                        ? "border-[#1e3a5f] bg-[#e9f2ff] font-semibold text-[#16233b]"
+                        : "border-[#dce5f2] bg-[#ffffff] text-[#3b506e]"
                     }`}
                   >
                     <span className="truncate">{tx.text}</span>
-                    <span className="ml-2 shrink-0 font-mono text-[10px] text-slate-400">
+                    <span className="ml-2 shrink-0 font-mono text-[10px] text-[#5b6f8c]">
                       {tx.startSec.toFixed(1)}s
                     </span>
                   </button>
@@ -1521,17 +1546,16 @@ export function CapCutStudio({
               </div>
             )}
 
-            {/* Template Built-in Headline Controls */}
-            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+            <div className="space-y-2 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
               <label className="flex items-center justify-between cursor-pointer">
-                <span className="font-semibold text-white">Template Hero Text</span>
+                <span className="font-semibold text-[#16233b]">Template Hero Text</span>
                 <input
                   type="checkbox"
                   checked={project.showTemplateText !== false}
                   onChange={(e) =>
                     updateProject((p) => ({ ...p, showTemplateText: e.target.checked }))
                   }
-                  className="accent-[#e6c88a]"
+                  className="accent-[#1e3a5f]"
                 />
               </label>
               {project.showTemplateText !== false && (
@@ -1546,7 +1570,7 @@ export function CapCutStudio({
                       }))
                     }
                     placeholder="Eyebrow (e.g. BE BEAUTY BAR)"
-                    className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                    className={FIELD_CLS}
                   />
                   <input
                     type="text"
@@ -1558,7 +1582,7 @@ export function CapCutStudio({
                       }))
                     }
                     placeholder="Headline"
-                    className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                    className={FIELD_CLS}
                   />
                   <input
                     type="text"
@@ -1570,7 +1594,7 @@ export function CapCutStudio({
                       }))
                     }
                     placeholder="Subheadline"
-                    className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                    className={FIELD_CLS}
                   />
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
@@ -1583,7 +1607,7 @@ export function CapCutStudio({
                         }))
                       }
                       placeholder="Price (e.g. £45)"
-                      className="rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                      className={FIELD_CLS}
                     />
                     <input
                       type="text"
@@ -1595,7 +1619,7 @@ export function CapCutStudio({
                         }))
                       }
                       placeholder="CTA line"
-                      className="rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                      className={FIELD_CLS}
                     />
                   </div>
                 </div>
@@ -1606,15 +1630,19 @@ export function CapCutStudio({
 
       case "captions":
         return (
-          <div className="space-y-3 p-3 text-xs">
+          <div className="space-y-3 p-3 text-xs text-[#16233b]">
+            <p className="text-[11px] text-[#526580]">
+              Speak into your mic, paste a script, or import an `.srt` file to create synced
+              karaoke-style captions.
+            </p>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={handleToggleSpeechCaptions}
                 className={`rounded-xl border py-2 px-2 text-[11px] font-semibold ${
                   isDictating
-                    ? "border-red-400 bg-red-600 text-white animate-pulse"
-                    : "border-[#e6c88a]/50 bg-[#e6c88a]/15 text-[#e6c88a]"
+                    ? "border-[#dc2626] bg-[#dc2626] text-[#ffffff] animate-pulse"
+                    : "border-[#cdd9ea] bg-[#edf3fc] text-[#1e3a5f] hover:bg-[#dfeafb]"
                 }`}
               >
                 {isDictating ? "■ Stop Dictation" : "🎙 Dictate Captions"}
@@ -1622,35 +1650,35 @@ export function CapCutStudio({
               <button
                 type="button"
                 onClick={() => srtInputRef.current?.click()}
-                className="rounded-xl border border-white/15 bg-white/5 py-2 px-2 text-[11px] text-slate-200 hover:border-[#e6c88a]"
+                className="rounded-xl border border-[#cdd9ea] bg-[#ffffff] py-2 px-2 text-[11px] font-semibold text-[#16233b] hover:border-[#1e3a5f]"
               >
                 ↑ Import .SRT
               </button>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Auto-Time Script into Karaoke Captions
               </label>
               <textarea
                 rows={4}
                 value={captionScript}
                 onChange={(e) => setCaptionScript(e.target.value)}
-                placeholder={"Paste lines or speak into mic...\nEach line becomes a synced caption block."}
-                className="w-full rounded-xl border border-white/15 bg-[#121622] p-2.5 text-xs text-white placeholder:text-slate-500"
+                placeholder={"Paste lines or dictate...\nEach line becomes a synced caption block."}
+                className="w-full rounded-xl border border-[#cdd9ea] bg-[#ffffff] p-2.5 text-xs text-[#16233b] placeholder:text-[#8697b0] focus:border-[#1e3a5f] focus:outline-none"
               />
               <div className="flex gap-1.5">
                 <button
                   type="button"
                   onClick={handleGenerateCaptionsFromScript}
-                  className="flex-1 rounded-xl bg-[#e6c88a] py-2 font-semibold text-[#0b0d14]"
+                  className="flex-1 rounded-xl bg-[#1e3a5f] py-2 font-semibold text-[#ffffff] hover:bg-[#294c7a]"
                 >
                   Generate Timed Captions
                 </button>
                 <button
                   type="button"
                   onClick={handleExportSrt}
-                  className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-[11px] text-slate-200"
+                  className="rounded-xl border border-[#cdd9ea] bg-[#ffffff] px-3 py-2 text-[11px] font-semibold text-[#1e3a5f] hover:bg-[#f0f5fc]"
                 >
                   ↓ .SRT
                 </button>
@@ -1661,18 +1689,18 @@ export function CapCutStudio({
 
       case "stickers":
         return (
-          <div className="space-y-3 p-3 text-xs">
+          <div className="space-y-3 p-3 text-xs text-[#16233b]">
             <button
               type="button"
               onClick={() => stickerImgInputRef.current?.click()}
-              className="w-full rounded-xl border border-dashed border-[#e6c88a]/50 bg-[#e6c88a]/10 py-2 font-semibold text-[#e6c88a]"
+              className="w-full rounded-xl border-2 border-dashed border-[#1e3a5f]/40 bg-[#edf3fc] py-2 font-semibold text-[#1e3a5f] hover:bg-[#dfeafb]"
             >
               + Upload Custom PNG Sticker
             </button>
 
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Luxury Badges
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                Luxury Badges (Tap to add, drag on video)
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {BADGE_STICKERS.map((b) => (
@@ -1682,7 +1710,7 @@ export function CapCutStudio({
                     onClick={() =>
                       handleAddSticker("badge", b.text, { bgColor: b.bg, color: b.fg })
                     }
-                    className="rounded-lg border border-white/15 py-1.5 text-[10px] font-bold tracking-wider transition hover:scale-[1.02]"
+                    className="rounded-lg border border-[#cdd9ea] py-1.5 text-[10px] font-bold tracking-wider shadow-2xs transition hover:scale-[1.02]"
                     style={{ backgroundColor: b.bg, color: b.fg }}
                   >
                     {b.text}
@@ -1692,7 +1720,7 @@ export function CapCutStudio({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Beauty &amp; Accent Stickers
               </div>
               <div className="grid grid-cols-4 gap-1.5">
@@ -1701,7 +1729,7 @@ export function CapCutStudio({
                     key={em}
                     type="button"
                     onClick={() => handleAddSticker("emoji", em)}
-                    className="flex h-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-2xl hover:border-[#e6c88a]/60 hover:bg-white/10"
+                    className="flex h-11 items-center justify-center rounded-xl border border-[#dce5f2] bg-[#ffffff] text-2xl hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
                   >
                     {em}
                   </button>
@@ -1713,17 +1741,17 @@ export function CapCutStudio({
 
       case "overlay":
         return (
-          <div className="space-y-3 p-3 text-xs">
+          <div className="space-y-3 p-3 text-xs text-[#16233b]">
             <button
               type="button"
               onClick={() => overlayInputRef.current?.click()}
-              className="w-full rounded-xl bg-[#e6c88a] py-2.5 font-semibold text-[#0b0d14]"
+              className="w-full rounded-xl bg-[#1e3a5f] py-2.5 font-semibold text-[#ffffff] hover:bg-[#294c7a]"
             >
               + Add Photo / Video Overlay (PIP)
             </button>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Layer videos or images over your main track with Circle/Heart/Rounded Masks, Blend
-              Modes (Screen, Overlay, Multiply), and real Green-Screen Chroma Key.
+            <p className="text-[11px] text-[#526580] leading-relaxed">
+              Layer videos or images over your main video with Circle/Heart/Rounded Masks, Blend
+              Modes (Screen, Overlay, Multiply), and Green-Screen Chroma Key.
             </p>
             {(project.overlays ?? []).map((ov) => (
               <button
@@ -1735,50 +1763,153 @@ export function CapCutStudio({
                 }}
                 className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left ${
                   selection.kind === "overlay" && selection.id === ov.id
-                    ? "border-[#e6c88a] bg-[#e6c88a]/15 text-white"
-                    : "border-white/10 bg-white/[0.03] text-slate-200"
+                    ? "border-[#1e3a5f] bg-[#e9f2ff] font-semibold text-[#16233b]"
+                    : "border-[#dce5f2] bg-[#ffffff] text-[#3b506e]"
                 }`}
               >
                 <span className="truncate">{ov.name}</span>
-                <span className="text-[10px] text-cyan-300">
-                  {ov.chromaKey?.enabled ? "Chroma" : ov.blendMode}
+                <span className="text-[10px] font-semibold text-[#0e6b7e]">
+                  {ov.chromaKey?.enabled ? "Chroma Key" : ov.blendMode}
                 </span>
               </button>
             ))}
           </div>
         );
 
-      case "effects":
+      case "effects": {
+        const categories = [
+          { id: "All", label: "All" },
+          { id: "Glam", label: "Glam", tags: ["Glamour", "Beauty", "Aesthetic"] },
+          { id: "Cinema", label: "Cinema", tags: ["Cinema", "Mood"] },
+          { id: "Retro", label: "Retro", tags: ["Retro"] },
+          { id: "Motion", label: "Motion", tags: ["Trending", "Action"] },
+        ];
+        const activeCat = categories.find((c) => c.id === effectCategory);
+        const visibleEffects =
+          !activeCat || activeCat.id === "All"
+            ? VIDEO_EFFECT_LIBRARY
+            : VIDEO_EFFECT_LIBRARY.filter((fx) => activeCat.tags?.includes(fx.tag));
+
         return (
-          <div className="space-y-3 p-3 text-xs">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Tap to add timed Video Effect at {currentTime.toFixed(1)}s
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {VIDEO_EFFECT_LIBRARY.map((fx) => (
+          <div className="space-y-2.5 p-3 text-xs text-[#16233b]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                Tap to add at {currentTime.toFixed(1)}s
+              </span>
+              {firstImageUrl && (
                 <button
-                  key={fx.type}
                   type="button"
-                  onClick={() => handleAddVideoEffect(fx.type, fx.name)}
-                  className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 text-left hover:border-[#e6c88a]/60 hover:bg-white/10"
+                  onClick={() => setUseStockPreview((s) => !s)}
+                  className="rounded-full border border-[#cdd9ea] bg-[#ffffff] px-2 py-0.5 text-[10px] font-medium text-[#1e3a5f] hover:bg-[#eef4fc]"
                 >
-                  <div className="font-semibold text-white">{fx.name}</div>
-                  <div className="text-[10px] text-violet-300/80">{fx.tag}</div>
+                  {useStockPreview ? "Use my photo" : "Use stock image"}
+                </button>
+              )}
+            </div>
+
+            {/* Category filter pills */}
+            <div className="flex flex-wrap gap-1">
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setEffectCategory(cat.id)}
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                    effectCategory === cat.id
+                      ? "bg-[#1e3a5f] text-[#ffffff]"
+                      : "border border-[#d5e0ef] bg-[#ffffff] text-[#4c617d] hover:border-[#8da9cf] hover:text-[#16233b]"
+                  }`}
+                >
+                  {cat.label}
                 </button>
               ))}
             </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {visibleEffects.map((fx) => {
+                const appliedCount = (project.effects ?? []).filter(
+                  (e) => e.type === fx.type
+                ).length;
+                const isApplied = appliedCount > 0;
+                const isHovered = hoveredEffectType === fx.type;
+                return (
+                  <button
+                    key={fx.type}
+                    type="button"
+                    onClick={() => handleAddVideoEffect(fx.type, fx.name)}
+                    onMouseEnter={() => setHoveredEffectType(fx.type)}
+                    onMouseLeave={() =>
+                      setHoveredEffectType((cur) => (cur === fx.type ? null : cur))
+                    }
+                    className={`group overflow-hidden rounded-xl border p-1.5 text-left transition hover:shadow-md ${
+                      isApplied
+                        ? "border-[#1e3a5f] bg-[#ebf2fd] ring-1 ring-[#1e3a5f]/25"
+                        : "border-[#dce5f2] bg-[#ffffff] hover:border-[#1e3a5f]"
+                    }`}
+                  >
+                    <div className="relative overflow-hidden rounded-lg">
+                      <EffectPreviewThumb
+                        mode="effect"
+                        effectType={fx.type}
+                        animate={isHovered}
+                        customImageUrl={thumbSourceUrl}
+                      />
+                      <span className="absolute right-1 top-1 rounded-full bg-[#ffffff]/92 px-1.5 py-0.5 text-[9px] font-semibold text-[#1e3a5f] shadow-2xs">
+                        {fx.tag}
+                      </span>
+                      {isApplied && (
+                        <span className="absolute left-1 top-1 rounded-full bg-[#1e3a5f] px-1.5 py-0.5 text-[9px] font-bold text-[#ffffff] shadow-2xs">
+                          ✓ {appliedCount > 1 ? appliedCount : "On"}
+                        </span>
+                      )}
+                      <span className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-center justify-center rounded-md bg-[#1e3a5f]/90 py-0.5 text-[9px] font-semibold text-[#ffffff] opacity-0 transition group-hover:opacity-100">
+                        + Add Effect
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between px-0.5">
+                      <span className="truncate text-[11px] font-semibold text-[#16233b]">
+                        {fx.name}
+                      </span>
+                      <span className="text-[11px] font-bold text-[#1e3a5f]">+</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         );
+      }
 
-      case "filters":
+      case "filters": {
+        const activeFilterLabel =
+          FILTER_OPTIONS.find((f) => f.id === project.colorGrade)?.label ?? "Natural";
         return (
-          <div className="space-y-3 p-3 text-xs">
-            <label className="block space-y-1">
-              <div className="flex justify-between text-[11px]">
-                <span className="text-slate-300">Filter Intensity</span>
-                <span className="font-mono text-[#e6c88a]">
-                  {Math.round((project.filterIntensity ?? 1) * 100)}%
+          <div className="space-y-3 p-3 text-xs text-[#16233b]">
+            <div className="rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-[#16233b]">
+                  Strength · <span className="text-[#1e3a5f]">{activeFilterLabel}</span>
                 </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono font-semibold text-[#1e3a5f]">
+                    {Math.round((project.filterIntensity ?? 1) * 100)}%
+                  </span>
+                  {project.colorGrade !== "natural" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateProject((p) => ({
+                          ...p,
+                          colorGrade: "natural",
+                          filterIntensity: 1,
+                        }))
+                      }
+                      className="rounded-md border border-[#cdd9ea] bg-[#ffffff] px-1.5 py-0.5 text-[10px] font-semibold text-[#4c617d] hover:border-[#1e3a5f] hover:text-[#1e3a5f]"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
               </div>
               <input
                 type="range"
@@ -1788,75 +1919,112 @@ export function CapCutStudio({
                 onChange={(e) =>
                   updateProject((p) => ({ ...p, filterIntensity: +e.target.value / 100 }))
                 }
-                className="h-1.5 w-full accent-[#e6c88a]"
+                className="h-1.5 w-full rounded-full bg-[#d8e3f2] accent-[#1e3a5f]"
               />
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {FILTER_OPTIONS.map((f) => (
+            </div>
+
+            {firstImageUrl && (
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                  Color Presets
+                </span>
                 <button
-                  key={f.id}
                   type="button"
-                  onClick={() => updateProject((p) => ({ ...p, colorGrade: f.id }))}
-                  className={`rounded-xl border px-2.5 py-2 text-left text-[11px] font-medium transition ${
-                    project.colorGrade === f.id
-                      ? "border-[#e6c88a] bg-[#e6c88a]/20 text-[#e6c88a]"
-                      : "border-white/10 bg-white/[0.03] text-slate-200 hover:border-white/25"
-                  }`}
+                  onClick={() => setUseStockPreview((s) => !s)}
+                  className="rounded-full border border-[#cdd9ea] bg-[#ffffff] px-2 py-0.5 text-[10px] font-medium text-[#1e3a5f] hover:bg-[#eef4fc]"
                 >
-                  {f.label}
+                  {useStockPreview ? "Preview on my photo" : "Preview on stock"}
                 </button>
-              ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              {FILTER_OPTIONS.map((f) => {
+                const active = project.colorGrade === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => updateProject((p) => ({ ...p, colorGrade: f.id }))}
+                    className={`overflow-hidden rounded-xl border p-1.5 text-left transition hover:shadow-sm ${
+                      active
+                        ? "border-[#1e3a5f] bg-[#e9f2ff] ring-2 ring-[#1e3a5f]/30"
+                        : "border-[#dce5f2] bg-[#ffffff] hover:border-[#8da9cf]"
+                    }`}
+                  >
+                    <div className="relative overflow-hidden rounded-lg">
+                      <EffectPreviewThumb
+                        mode="filter"
+                        colorGrade={f.id}
+                        intensity={active ? project.filterIntensity ?? 1 : 1}
+                        customImageUrl={thumbSourceUrl}
+                      />
+                      {active && (
+                        <span className="absolute right-1 top-1 rounded-full bg-[#1e3a5f] px-1.5 py-0.5 text-[9px] font-bold text-[#ffffff] shadow-2xs">
+                          ✓ Active
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1.5 px-0.5 truncate text-[11px] font-semibold text-[#16233b]">
+                      {f.label}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         );
+      }
 
       case "adjust":
         return (
-          <div className="space-y-2.5 p-3 text-xs">
+          <div className="space-y-2.5 p-3 text-xs text-[#16233b]">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Color Adjustments
               </span>
               <button
                 type="button"
                 onClick={() => updateProject((p) => ({ ...p, adjustments: {} }))}
-                className="text-[11px] text-[#e6c88a] hover:underline"
+                className="rounded-md border border-[#cdd9ea] bg-[#ffffff] px-2 py-0.5 text-[10px] font-semibold text-[#1e3a5f] hover:bg-[#eef4fc]"
               >
                 Reset All
               </button>
             </div>
-            {ADJUST_SLIDERS.map((s) => {
-              const val = project.adjustments?.[s.key] ?? 0;
-              return (
-                <label key={s.key} className="block space-y-1">
-                  <div className="flex justify-between text-[11px]">
-                    <span className="text-slate-300">{s.label}</span>
-                    <span className="font-mono text-[#e6c88a]">{val}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={s.min}
-                    max={s.max}
-                    value={val}
-                    onChange={(e) =>
-                      updateProject((p) => ({
-                        ...p,
-                        adjustments: { ...(p.adjustments ?? {}), [s.key]: +e.target.value },
-                      }))
-                    }
-                    className="h-1.5 w-full accent-[#e6c88a]"
-                  />
-                </label>
-              );
-            })}
+            <div className="space-y-2.5 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
+              {ADJUST_SLIDERS.map((s) => {
+                const val = project.adjustments?.[s.key] ?? 0;
+                return (
+                  <label key={s.key} className="block space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="font-medium text-[#3b506e]">{s.label}</span>
+                      <span className="font-mono font-semibold text-[#1e3a5f]">{val}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={s.min}
+                      max={s.max}
+                      value={val}
+                      onChange={(e) =>
+                        updateProject((p) => ({
+                          ...p,
+                          adjustments: { ...(p.adjustments ?? {}), [s.key]: +e.target.value },
+                        }))
+                      }
+                      className="h-1.5 w-full rounded-full bg-[#d8e3f2] accent-[#1e3a5f]"
+                    />
+                  </label>
+                );
+              })}
+            </div>
           </div>
         );
 
       case "canvas":
         return (
-          <div className="space-y-3.5 p-3 text-xs">
+          <div className="space-y-3.5 p-3 text-xs text-[#16233b]">
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Aspect Ratio
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -1872,10 +2040,10 @@ export function CapCutStudio({
                     key={r.id}
                     type="button"
                     onClick={() => updateProject((p) => ({ ...p, aspectRatio: r.id }))}
-                    className={`rounded-xl border py-2 px-2 text-[11px] font-medium ${
+                    className={`rounded-xl border py-2 px-2 text-[11px] font-semibold ${
                       (project.aspectRatio ?? "9:16") === r.id
-                        ? "border-[#e6c88a] bg-[#e6c88a]/20 text-[#e6c88a]"
-                        : "border-white/10 bg-white/[0.03] text-slate-200"
+                        ? "border-[#1e3a5f] bg-[#1e3a5f] text-[#ffffff]"
+                        : "border-[#dce5f2] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
                     }`}
                   >
                     {r.label}
@@ -1885,7 +2053,7 @@ export function CapCutStudio({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Frame Rate
               </div>
               <div className="grid grid-cols-3 gap-1.5">
@@ -1894,10 +2062,10 @@ export function CapCutStudio({
                     key={fps}
                     type="button"
                     onClick={() => updateProject((p) => ({ ...p, fps }))}
-                    className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                    className={`rounded-lg py-1.5 text-[11px] font-semibold ${
                       (project.fps ?? 30) === fps
-                        ? "bg-[#e6c88a] text-[#0b0d14]"
-                        : "bg-white/5 text-slate-300"
+                        ? "bg-[#1e3a5f] text-[#ffffff]"
+                        : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e]"
                     }`}
                   >
                     {fps} fps
@@ -1907,7 +2075,7 @@ export function CapCutStudio({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Canvas Background (Fit / Scaled)
               </div>
               <div className="grid grid-cols-3 gap-1.5">
@@ -1922,17 +2090,17 @@ export function CapCutStudio({
                     key={m.id}
                     type="button"
                     onClick={() => updateProject((p) => ({ ...p, canvasBgMode: m.id }))}
-                    className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                    className={`rounded-lg py-1.5 text-[11px] font-semibold ${
                       (project.canvasBgMode ?? "blur") === m.id
-                        ? "bg-[#e6c88a] text-[#0b0d14]"
-                        : "bg-white/5 text-slate-300"
+                        ? "bg-[#1e3a5f] text-[#ffffff]"
+                        : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e]"
                     }`}
                   >
                     {m.label}
                   </button>
                 ))}
               </div>
-              <label className="flex items-center justify-between pt-1 text-[11px] text-slate-300">
+              <label className="flex items-center justify-between pt-1 text-[11px] font-medium text-[#3b506e]">
                 <span>Background Colour</span>
                 <input
                   type="color"
@@ -1940,13 +2108,13 @@ export function CapCutStudio({
                   onChange={(e) =>
                     updateProject((p) => ({ ...p, canvasBgColor: e.target.value }))
                   }
-                  className="h-7 w-10 cursor-pointer rounded border-0 bg-transparent"
+                  className="h-7 w-10 cursor-pointer rounded border border-[#cdd9ea] bg-[#ffffff]"
                 />
               </label>
             </div>
 
-            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="space-y-2 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Timeline Pacing Mode
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -1968,10 +2136,10 @@ export function CapCutStudio({
                         useManualTimeline: false,
                       }))
                     }
-                    className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                    className={`rounded-lg py-1.5 text-[11px] font-semibold ${
                       !project.useManualTimeline && project.timingMode === m.id
-                        ? "bg-[#e6c88a] text-[#0b0d14]"
-                        : "bg-white/5 text-slate-300"
+                        ? "bg-[#1e3a5f] text-[#ffffff]"
+                        : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e]"
                     }`}
                   >
                     {m.label}
@@ -1979,15 +2147,17 @@ export function CapCutStudio({
                 ))}
               </div>
               {project.useManualTimeline && (
-                <p className="text-[10px] text-[#e6c88a]">
-                  Manual per-clip timing active (click any mode above to switch back to auto).
+                <p className="text-[10px] font-medium text-[#8a5d16]">
+                  Manual per-clip timing active (tap any mode above to switch back to auto).
                 </p>
               )}
               {!project.useManualTimeline && project.timingMode === "custom" && (
                 <label className="block space-y-1 pt-1">
                   <div className="flex justify-between text-[11px]">
-                    <span className="text-slate-300">Total Duration</span>
-                    <span className="font-mono text-[#e6c88a]">{project.durationSec}s</span>
+                    <span className="text-[#3b506e]">Total Duration</span>
+                    <span className="font-mono font-semibold text-[#1e3a5f]">
+                      {project.durationSec}s
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -1997,7 +2167,7 @@ export function CapCutStudio({
                     onChange={(e) =>
                       updateProject((p) => ({ ...p, durationSec: +e.target.value }))
                     }
-                    className="h-1.5 w-full accent-[#e6c88a]"
+                    className="h-1.5 w-full rounded-full bg-[#d8e3f2] accent-[#1e3a5f]"
                   />
                 </label>
               )}
@@ -2007,7 +2177,7 @@ export function CapCutStudio({
 
       case "templates":
         return (
-          <div className="space-y-3 p-3 text-xs">
+          <div className="space-y-3 p-3 text-xs text-[#16233b]">
             <div className="grid grid-cols-1 gap-2">
               {STUDIO_TEMPLATES.map((tpl) => (
                 <button
@@ -2018,23 +2188,23 @@ export function CapCutStudio({
                   }
                   className={`rounded-xl border p-2.5 text-left transition ${
                     project.templateId === tpl.id
-                      ? "border-[#e6c88a] bg-[#e6c88a]/15"
-                      : "border-white/10 bg-white/[0.03] hover:border-white/25"
+                      ? "border-[#1e3a5f] bg-[#e9f2ff] ring-1 ring-[#1e3a5f]/25"
+                      : "border-[#dce5f2] bg-[#ffffff] hover:border-[#8da9cf]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-white">{tpl.name}</span>
-                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] text-[#e6c88a]">
+                    <span className="font-semibold text-[#16233b]">{tpl.name}</span>
+                    <span className="rounded-full bg-[#f5ecd9] px-2 py-0.5 text-[9px] font-bold text-[#8a5d16]">
                       {tpl.badge}
                     </span>
                   </div>
-                  <p className="mt-1 text-[10px] text-slate-400">{tpl.tagline}</p>
+                  <p className="mt-1 text-[10px] text-[#526580]">{tpl.tagline}</p>
                 </button>
               ))}
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Default Transition Between Clips
               </div>
               <div className="grid grid-cols-3 gap-1">
@@ -2043,10 +2213,10 @@ export function CapCutStudio({
                     key={tr.id}
                     type="button"
                     onClick={() => updateProject((p) => ({ ...p, transition: tr.id }))}
-                    className={`rounded-md px-1.5 py-1 text-[10px] truncate ${
+                    className={`rounded-md px-1.5 py-1 text-[10px] font-medium truncate ${
                       project.transition === tr.id
-                        ? "bg-[#e6c88a] text-black font-semibold"
-                        : "bg-white/5 text-slate-300"
+                        ? "bg-[#1e3a5f] text-[#ffffff]"
+                        : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e]"
                     }`}
                   >
                     {tr.label}
@@ -2056,7 +2226,7 @@ export function CapCutStudio({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Camera Motion Intensity
               </div>
               <div className="grid grid-cols-3 gap-1.5">
@@ -2065,10 +2235,10 @@ export function CapCutStudio({
                     key={m}
                     type="button"
                     onClick={() => updateProject((p) => ({ ...p, motionIntensity: m }))}
-                    className={`rounded-lg py-1.5 text-[11px] capitalize ${
+                    className={`rounded-lg py-1.5 text-[11px] capitalize font-semibold ${
                       project.motionIntensity === m
-                        ? "bg-[#e6c88a] text-black font-semibold"
-                        : "bg-white/5 text-slate-300"
+                        ? "bg-[#1e3a5f] text-[#ffffff]"
+                        : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e]"
                     }`}
                   >
                     {m}
@@ -2077,8 +2247,8 @@ export function CapCutStudio({
               </div>
             </div>
 
-            <div className="space-y-1.5 pt-1">
-              <label className="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer">
+            <div className="space-y-2 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
+              <label className="flex items-center justify-between text-[11px] font-medium text-[#16233b] cursor-pointer">
                 <span>Editorial Frame Border</span>
                 <input
                   type="checkbox"
@@ -2089,10 +2259,10 @@ export function CapCutStudio({
                       branding: { ...p.branding, showFrameBorder: e.target.checked },
                     }))
                   }
-                  className="accent-[#e6c88a]"
+                  className="accent-[#1e3a5f]"
                 />
               </label>
-              <label className="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer">
+              <label className="flex items-center justify-between text-[11px] font-medium text-[#16233b] cursor-pointer">
                 <span>Gold Shimmer Bokeh</span>
                 <input
                   type="checkbox"
@@ -2103,10 +2273,10 @@ export function CapCutStudio({
                       branding: { ...p.branding, showShimmer: e.target.checked },
                     }))
                   }
-                  className="accent-[#e6c88a]"
+                  className="accent-[#1e3a5f]"
                 />
               </label>
-              <label className="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer">
+              <label className="flex items-center justify-between text-[11px] font-medium text-[#16233b] cursor-pointer">
                 <span>Branded Outro Card</span>
                 <input
                   type="checkbox"
@@ -2117,7 +2287,7 @@ export function CapCutStudio({
                       branding: { ...p.branding, showOutroCard: e.target.checked },
                     }))
                   }
-                  className="accent-[#e6c88a]"
+                  className="accent-[#1e3a5f]"
                 />
               </label>
             </div>
@@ -2126,10 +2296,10 @@ export function CapCutStudio({
 
       case "brand":
         return (
-          <div className="space-y-3 p-3 text-xs">
+          <div className="space-y-3 p-3 text-xs text-[#16233b]">
             {services.length > 0 && (
               <label className="block space-y-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                   Fill From Salon Treatment
                 </span>
                 <select
@@ -2147,7 +2317,7 @@ export function CapCutStudio({
                       },
                     }));
                   }}
-                  className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-2 text-[11px] text-white"
+                  className={FIELD_CLS}
                 >
                   <option value="">Choose a Be Beauty Bar service…</option>
                   {services.map((s) => (
@@ -2160,7 +2330,7 @@ export function CapCutStudio({
             )}
 
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Brand Identity
               </div>
               <input
@@ -2173,7 +2343,7 @@ export function CapCutStudio({
                   }))
                 }
                 placeholder="Brand Name"
-                className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                className={FIELD_CLS}
               />
               <div className="grid grid-cols-2 gap-1.5">
                 <input
@@ -2186,7 +2356,7 @@ export function CapCutStudio({
                     }))
                   }
                   placeholder="@handle"
-                  className="rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                  className={FIELD_CLS}
                 />
                 <input
                   type="text"
@@ -2198,14 +2368,14 @@ export function CapCutStudio({
                     }))
                   }
                   placeholder="bbbar.co.uk"
-                  className="rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[11px] text-white"
+                  className={FIELD_CLS}
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Luxury Colour Palettes
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                Luxury Video Palettes
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {LUXURY_PALETTES.map((pal) => (
@@ -2223,10 +2393,10 @@ export function CapCutStudio({
                         },
                       }))
                     }
-                    className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1.5 text-[10px] text-slate-200 hover:border-[#e6c88a]"
+                    className="flex items-center gap-2 rounded-lg border border-[#dce5f2] bg-[#ffffff] px-2 py-1.5 text-[10px] font-medium text-[#16233b] hover:border-[#1e3a5f]"
                   >
                     <span
-                      className="h-3.5 w-3.5 rounded-full border border-white/30"
+                      className="h-3.5 w-3.5 shrink-0 rounded-full border border-[#cdd9ea]"
                       style={{ backgroundColor: pal.accentColor }}
                     />
                     <span className="truncate">{pal.name}</span>
@@ -2235,13 +2405,13 @@ export function CapCutStudio({
               </div>
             </div>
 
-            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+            <div className="space-y-2 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-white">Salon Logo</span>
+                <span className="font-semibold text-[#16233b]">Salon Logo</span>
                 <button
                   type="button"
                   onClick={() => logoInputRef.current?.click()}
-                  className="rounded-lg bg-[#e6c88a]/20 px-2.5 py-1 text-[10px] font-semibold text-[#e6c88a]"
+                  className="rounded-lg bg-[#1e3a5f] px-2.5 py-1 text-[10px] font-semibold text-[#ffffff]"
                 >
                   {project.logo ? "Change" : "+ Upload PNG"}
                 </button>
@@ -2259,10 +2429,10 @@ export function CapCutStudio({
                             branding: { ...p.branding, logoPosition: pos },
                           }))
                         }
-                        className={`rounded py-1 text-[10px] capitalize ${
+                        className={`rounded py-1 text-[10px] capitalize font-semibold ${
                           project.branding.logoPosition === pos
-                            ? "bg-[#e6c88a] text-black font-semibold"
-                            : "bg-white/5 text-slate-300"
+                            ? "bg-[#1e3a5f] text-[#ffffff]"
+                            : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e]"
                         }`}
                       >
                         {pos}
@@ -2277,7 +2447,7 @@ export function CapCutStudio({
                   await saveBrandKit(project.branding, project.logo);
                   showToast("ok", "Brand Kit saved as your default.");
                 }}
-                className="w-full rounded-lg border border-white/15 bg-white/5 py-1.5 text-[11px] text-slate-200 hover:border-[#e6c88a]"
+                className="w-full rounded-lg border border-[#cdd9ea] bg-[#ffffff] py-1.5 text-[11px] font-semibold text-[#1e3a5f] hover:bg-[#edf3fc]"
               >
                 Save as Default Brand Kit
               </button>
@@ -2291,7 +2461,7 @@ export function CapCutStudio({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#090b10] text-[#f1f4f8] select-none">
+    <div className="studio-bright-theme fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#f4f7fc] text-[#16233b] select-none">
       {/* Hidden file inputs */}
       <input
         ref={mediaInputRef}
@@ -2365,13 +2535,13 @@ export function CapCutStudio({
         }}
       />
 
-      {/* ── TOP HEADER BAR (46px) ───────────────────────────────────────────── */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#10131c] px-2 sm:px-3">
+      {/* ── TOP HEADER BAR (48px) ───────────────────────────────────────────── */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#d8e2f0] bg-[#ffffff] px-2 sm:px-3 shadow-2xs">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={handleBackToAdmin}
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs font-medium text-slate-100 hover:border-[#e6c88a]/60 hover:text-white touch-manipulation"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#cfdbee] bg-[#f5f8fd] px-2.5 text-xs font-semibold text-[#1e3a5f] hover:border-[#1e3a5f] hover:bg-[#e8f0fb] touch-manipulation"
             title="Return to Admin Dashboard"
           >
             <span>←</span>
@@ -2385,13 +2555,13 @@ export function CapCutStudio({
             onChange={(e) =>
               setProject((p) => ({ ...p, name: e.target.value, updatedAt: Date.now() }))
             }
-            className="min-w-0 w-28 sm:w-44 rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs sm:text-sm font-semibold text-white hover:border-white/15 focus:border-[#e6c88a] focus:bg-[#171b28] focus:outline-none truncate"
+            className="min-w-0 w-28 sm:w-44 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs sm:text-sm font-semibold text-[#16233b] hover:border-[#cfdbee] focus:border-[#1e3a5f] focus:bg-[#f6f9fd] focus:outline-none truncate"
           />
 
           <button
             type="button"
             onClick={() => openTool("canvas")}
-            className="hidden sm:inline-flex items-center rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[11px] font-mono text-[#e6c88a] hover:border-[#e6c88a]"
+            className="hidden sm:inline-flex items-center rounded-full border border-[#d5e0ef] bg-[#f4f7fc] px-2.5 py-1 text-[11px] font-mono font-semibold text-[#1e3a5f] hover:border-[#1e3a5f]"
             title="Change Aspect Ratio & FPS"
           >
             {project.aspectRatio ?? "9:16"} · {project.fps ?? 30}fps
@@ -2403,7 +2573,7 @@ export function CapCutStudio({
             type="button"
             onClick={handleUndo}
             disabled={undoStack.length === 0}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs text-slate-200 disabled:opacity-30 hover:border-white/25"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#d8e2f0] bg-[#ffffff] text-xs font-semibold text-[#1e3a5f] disabled:opacity-35 hover:bg-[#f0f5fc]"
             title="Undo (Ctrl+Z)"
             aria-label="Undo"
           >
@@ -2413,7 +2583,7 @@ export function CapCutStudio({
             type="button"
             onClick={handleRedo}
             disabled={redoStack.length === 0}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs text-slate-200 disabled:opacity-30 hover:border-white/25"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#d8e2f0] bg-[#ffffff] text-xs font-semibold text-[#1e3a5f] disabled:opacity-35 hover:bg-[#f0f5fc]"
             title="Redo (Ctrl+Shift+Z)"
             aria-label="Redo"
           >
@@ -2423,7 +2593,7 @@ export function CapCutStudio({
           <button
             type="button"
             onClick={() => setShowLibraryModal(true)}
-            className="hidden md:inline-flex h-8 items-center rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs text-slate-200 hover:border-white/25"
+            className="hidden md:inline-flex h-8 items-center rounded-lg border border-[#d8e2f0] bg-[#ffffff] px-2.5 text-xs font-medium text-[#1e3a5f] hover:bg-[#f0f5fc]"
           >
             Projects ({savedProjects.length})
           </button>
@@ -2432,7 +2602,7 @@ export function CapCutStudio({
             type="button"
             onClick={() => void handleSaveProject()}
             disabled={savingProject}
-            className="inline-flex h-8 items-center rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs text-slate-200 hover:border-white/25 disabled:opacity-50"
+            className="inline-flex h-8 items-center rounded-lg border border-[#d8e2f0] bg-[#ffffff] px-2.5 text-xs font-semibold text-[#1e3a5f] hover:bg-[#f0f5fc] disabled:opacity-50"
           >
             {savingProject ? "…" : "Save"}
           </button>
@@ -2441,7 +2611,7 @@ export function CapCutStudio({
             <button
               type="button"
               onClick={handleOpenInNewWindow}
-              className="hidden sm:inline-flex h-8 items-center rounded-lg border border-white/10 bg-white/5 px-2 text-xs text-slate-200 hover:border-[#e6c88a]"
+              className="hidden sm:inline-flex h-8 items-center rounded-lg border border-[#d8e2f0] bg-[#ffffff] px-2 text-xs font-semibold text-[#1e3a5f] hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
               title="Open Studio in a dedicated browser window"
               aria-label="Open Studio in new window"
             >
@@ -2452,7 +2622,7 @@ export function CapCutStudio({
           <button
             type="button"
             onClick={() => setShowExportModal(true)}
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#e6c88a] px-3 text-xs font-bold text-[#0b0d14] shadow hover:opacity-95 touch-manipulation"
+            className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#1e3a5f] px-3.5 text-xs font-bold text-[#ffffff] shadow-sm hover:bg-[#2a4d7d] touch-manipulation"
           >
             Export
           </button>
@@ -2462,12 +2632,12 @@ export function CapCutStudio({
       {/* Toast Notification */}
       {notice && (
         <div
-          className={`pointer-events-none fixed left-1/2 top-14 z-[70] -translate-x-1/2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-xl backdrop-blur-md ${
+          className={`pointer-events-none fixed left-1/2 top-14 z-[70] -translate-x-1/2 rounded-full border px-3.5 py-1.5 text-xs font-semibold shadow-lg backdrop-blur-md ${
             notice.type === "error"
-              ? "border-red-400/50 bg-red-950/90 text-red-100"
+              ? "border-[#f3b6c0] bg-[#fff1f3] text-[#a61d34]"
               : notice.type === "ok"
-              ? "border-emerald-400/50 bg-emerald-950/90 text-emerald-100"
-              : "border-[#e6c88a]/50 bg-[#141824]/95 text-[#f5e3be]"
+              ? "border-[#a8e2cb] bg-[#ecfaf4] text-[#0c5d43]"
+              : "border-[#cbd9ee] bg-[#ffffff] text-[#1e3a5f]"
           }`}
         >
           {notice.text}
@@ -2476,240 +2646,152 @@ export function CapCutStudio({
 
       {/* ── DESKTOP CAPCUT WORKSPACE (lg+) ──────────────────────────────────── */}
       {isDesktop ? (
-      <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-        <div className="grid flex-1 min-h-0 grid-cols-[66px_300px_minmax(0,1fr)_305px] overflow-hidden">
-          {/* Left Icon Rail */}
-          <aside className="flex flex-col items-center gap-1 overflow-y-auto border-r border-white/10 bg-[#0d1018] py-2 px-1">
-            {DOCK_TOOLS.filter((t) => t.id !== "edit").map((tool) => {
-              const active = desktopTool === tool.id;
-              return (
-                <button
-                  key={tool.id}
-                  type="button"
-                  onClick={() => setDesktopTool(tool.id)}
-                  className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl py-2 transition ${
-                    active
-                      ? "bg-[#e6c88a]/20 text-[#e6c88a]"
-                      : "text-slate-400 hover:bg-white/5 hover:text-slate-100"
-                  }`}
-                >
-                  <span className="text-sm leading-none">{tool.icon}</span>
-                  <span className="text-[10px] font-medium leading-tight">{tool.label}</span>
-                </button>
-              );
-            })}
-          </aside>
+        <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+          <div className="grid flex-1 min-h-0 grid-cols-[68px_315px_minmax(0,1fr)_305px] overflow-hidden">
+            {/* Left Icon Rail */}
+            <aside className="flex flex-col items-center gap-1 overflow-y-auto border-r border-[#d8e2f0] bg-[#eef3fa] py-2 px-1">
+              {DOCK_TOOLS.filter((t) => t.id !== "edit").map((tool) => {
+                const active = desktopTool === tool.id;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    onClick={() => setDesktopTool(tool.id)}
+                    className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl py-2 transition ${
+                      active
+                        ? "bg-[#1e3a5f] text-[#ffffff] shadow-sm"
+                        : "text-[#495e7d] hover:bg-[#ffffff] hover:text-[#1e3a5f]"
+                    }`}
+                  >
+                    <span className="text-sm leading-none">{tool.icon}</span>
+                    <span className="text-[10px] font-semibold leading-tight">{tool.label}</span>
+                  </button>
+                );
+              })}
+            </aside>
 
-          {/* Left Active Tool Drawer */}
-          <section className="flex min-h-0 flex-col border-r border-white/10 bg-[#10131c]">
-            <div className="flex items-center justify-between border-b border-white/10 px-3 py-2 shrink-0">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                {DOCK_TOOLS.find((t) => t.id === desktopTool)?.label ?? "Media"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowLibraryModal(true)}
-                className="text-[10px] text-[#e6c88a] hover:underline"
-              >
-                Library &amp; Presets
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto">{renderToolDrawer(desktopTool)}</div>
-          </section>
-
-          {/* Center Always-Visible Preview Stage + Transport */}
-          <section className="flex min-h-0 flex-col bg-[#080a0f]">
-            <div className="flex-1 min-h-0">
-              <StudioCanvas
-                ref={canvasHandleRef}
-                project={project}
-                currentTime={currentTime}
-                isPlaying={isPlaying}
-                isMuted={isMuted}
-                selection={selection}
-                onTimeChange={setCurrentTime}
-                onPlayingChange={setIsPlaying}
-                onMoveLayer={handleMoveLayerOnCanvas}
-              />
-            </div>
-
-            {/* Desktop Transport Bar */}
-            <div className="flex h-11 shrink-0 items-center justify-between border-t border-white/10 bg-[#10131c] px-4">
-              <div className="flex items-center gap-2 font-mono text-xs text-slate-300">
-                <span className="text-white">{currentTime.toFixed(2)}s</span>
-                <span className="text-slate-600">/</span>
-                <span>{timeline.totalDurationSec.toFixed(2)}s</span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
+            {/* Left Active Tool Drawer */}
+            <section className="flex min-h-0 flex-col border-r border-[#d8e2f0] bg-[#ffffff]">
+              <div className="flex items-center justify-between border-b border-[#e2eaf5] bg-[#f8fafd] px-3 py-2 shrink-0">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#1e3a5f]">
+                  {DOCK_TOOLS.find((t) => t.id === desktopTool)?.label ?? "Media"}
+                </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsPlaying(false);
-                    setCurrentTime((t) => Math.max(0, t - 1 / (project.fps ?? 30)));
-                  }}
-                  className="rounded-lg bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10"
-                  title="Previous frame"
+                  onClick={() => setShowLibraryModal(true)}
+                  className="text-[10px] font-semibold text-[#8a5d16] hover:underline"
                 >
-                  ◀|
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsPlaying((p) => !p)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#e6c88a] text-[#0b0d14] hover:opacity-90"
-                  title={isPlaying ? "Pause (Space)" : "Play (Space)"}
-                >
-                  {isPlaying ? "❚❚" : "▶"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPlaying(false);
-                    setCurrentTime((t) =>
-                      Math.min(timeline.totalDurationSec, t + 1 / (project.fps ?? 30))
-                    );
-                  }}
-                  className="rounded-lg bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10"
-                  title="Next frame"
-                >
-                  |▶
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsMuted((m) => !m)}
-                  className="ml-2 rounded-lg bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10"
-                  title={isMuted ? "Unmute" : "Mute"}
-                >
-                  {isMuted ? "🔇" : "🔊"}
+                  Library &amp; Presets
                 </button>
               </div>
+              <div className="flex-1 overflow-y-auto">{renderToolDrawer(desktopTool)}</div>
+            </section>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleSplitAtPlayhead}
-                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]"
-                >
-                  ✂ Split
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleFreezeFrame()}
-                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-[#e6c88a]"
-                >
-                  ❄ Freeze
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFullscreenPreview(true)}
-                  className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:border-[#e6c88a]"
-                  title="Fullscreen preview"
-                >
-                  ⛶
-                </button>
+            {/* Center Always-Visible Preview Stage + Transport */}
+            <section className="flex min-h-0 flex-col bg-[#e9eff8]">
+              <div className="flex-1 min-h-0">
+                <StudioCanvas
+                  ref={canvasHandleRef}
+                  project={project}
+                  currentTime={currentTime}
+                  isPlaying={isPlaying}
+                  isMuted={isMuted}
+                  selection={selection}
+                  onTimeChange={setCurrentTime}
+                  onPlayingChange={setIsPlaying}
+                  onMoveLayer={handleMoveLayerOnCanvas}
+                />
               </div>
-            </div>
-          </section>
 
-          {/* Right Contextual Inspector */}
-          <aside className="flex min-h-0 flex-col border-l border-white/10 bg-[#10131c]">
-            <div className="border-b border-white/10 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-200 shrink-0">
-              Inspector
-            </div>
-            <div className="flex-1 overflow-y-auto">{inspectorNode}</div>
-          </aside>
-        </div>
+              {/* Desktop Transport Bar */}
+              <div className="flex h-11 shrink-0 items-center justify-between border-t border-[#d8e2f0] bg-[#ffffff] px-4">
+                <div className="flex items-center gap-2 font-mono text-xs text-[#526580]">
+                  <span className="font-semibold text-[#16233b]">{currentTime.toFixed(2)}s</span>
+                  <span className="text-[#9eb0c9]">/</span>
+                  <span>{timeline.totalDurationSec.toFixed(2)}s</span>
+                </div>
 
-        {/* Bottom Full-Width Multi-Track Timeline */}
-        <div className="h-[225px] shrink-0">
-          <StudioTimeline
-            project={project}
-            currentTime={currentTime}
-            selection={selection}
-            zoomPxPerSec={zoomPxPerSec}
-            onZoomChange={setZoomPxPerSec}
-            onSeek={(s) => {
-              setIsPlaying(false);
-              setCurrentTime(s);
-            }}
-            onSelect={handleSelectOnTimeline}
-            onSelectTransitionForClip={handleSelectTransitionForClip}
-            onAddMediaClick={() => mediaInputRef.current?.click()}
-          />
-        </div>
-      </div>
-      ) : (
-      /* ── MOBILE CAPCUT WORKSPACE (< lg): PREVIEW ALWAYS LOCKED ON TOP ────── */
-      <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-        {/* Top ~40% Permanently Visible Video Preview */}
-        <div className="h-[38dvh] shrink-0 bg-[#07090d]">
-          <StudioCanvas
-            ref={canvasHandleRef}
-            project={project}
-            currentTime={currentTime}
-            isPlaying={isPlaying}
-            isMuted={isMuted}
-            selection={selection}
-            onTimeChange={setCurrentTime}
-            onPlayingChange={setIsPlaying}
-            onMoveLayer={handleMoveLayerOnCanvas}
-          />
-        </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setCurrentTime((t) => Math.max(0, t - 1 / (project.fps ?? 30)));
+                    }}
+                    className="rounded-lg border border-[#dce5f2] bg-[#f6f9fd] px-2 py-1 text-xs font-semibold text-[#1e3a5f] hover:bg-[#e8f0fb]"
+                    title="Previous frame"
+                  >
+                    ◀|
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsPlaying((p) => !p)}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1e3a5f] text-[#ffffff] shadow-sm hover:bg-[#2a4d7d]"
+                    title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+                  >
+                    {isPlaying ? "❚❚" : "▶"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setCurrentTime((t) =>
+                        Math.min(timeline.totalDurationSec, t + 1 / (project.fps ?? 30))
+                      );
+                    }}
+                    className="rounded-lg border border-[#dce5f2] bg-[#f6f9fd] px-2 py-1 text-xs font-semibold text-[#1e3a5f] hover:bg-[#e8f0fb]"
+                    title="Next frame"
+                  >
+                    |▶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsMuted((m) => !m)}
+                    className="ml-2 rounded-lg border border-[#dce5f2] bg-[#f6f9fd] px-2 py-1 text-xs text-[#1e3a5f] hover:bg-[#e8f0fb]"
+                    title={isMuted ? "Unmute" : "Mute"}
+                  >
+                    {isMuted ? "🔇" : "🔊"}
+                  </button>
+                </div>
 
-        {/* Compact Mobile Transport Bar */}
-        <div className="flex h-10 shrink-0 items-center justify-between border-y border-white/10 bg-[#10131c] px-2.5">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setIsPlaying((p) => !p)}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-[#e6c88a] text-xs text-[#0b0d14] touch-manipulation"
-              aria-label={isPlaying ? "Pause" : "Play"}
-            >
-              {isPlaying ? "❚❚" : "▶"}
-            </button>
-            <span className="font-mono text-[11px] text-white">
-              {currentTime.toFixed(1)}s
-              <span className="text-slate-500"> / {timeline.totalDurationSec.toFixed(1)}s</span>
-            </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleSplitAtPlayhead}
+                    className="rounded-lg border border-[#cfdbee] bg-[#f6f9fd] px-2.5 py-1 text-[11px] font-semibold text-[#1e3a5f] hover:border-[#1e3a5f] hover:bg-[#e8f0fb]"
+                  >
+                    ✂ Split
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleFreezeFrame()}
+                    className="rounded-lg border border-[#cfdbee] bg-[#f6f9fd] px-2.5 py-1 text-[11px] font-semibold text-[#1e3a5f] hover:border-[#1e3a5f] hover:bg-[#e8f0fb]"
+                  >
+                    ❄ Freeze
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFullscreenPreview(true)}
+                    className="rounded-lg border border-[#cfdbee] bg-[#f6f9fd] px-2 py-1 text-[11px] text-[#1e3a5f] hover:border-[#1e3a5f]"
+                    title="Fullscreen preview"
+                  >
+                    ⛶
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* Right Contextual Inspector */}
+            <aside className="flex min-h-0 flex-col border-l border-[#d8e2f0] bg-[#ffffff]">
+              <div className="border-b border-[#e2eaf5] bg-[#f8fafd] px-3 py-2 text-xs font-bold uppercase tracking-wider text-[#1e3a5f] shrink-0">
+                Inspector
+              </div>
+              <div className="flex-1 overflow-y-auto">{inspectorNode}</div>
+            </aside>
           </div>
 
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handleSplitAtPlayhead}
-              className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-medium text-slate-100 touch-manipulation"
-            >
-              ✂ Split
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsMuted((m) => !m)}
-              className="rounded-md border border-white/15 bg-white/5 px-1.5 py-1 text-[11px] text-slate-200 touch-manipulation"
-              aria-label={isMuted ? "Unmute" : "Mute"}
-            >
-              {isMuted ? "🔇" : "🔊"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowLibraryModal(true)}
-              className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[10px] text-slate-200 touch-manipulation"
-            >
-              Library
-            </button>
-            <button
-              type="button"
-              onClick={() => setFullscreenPreview(true)}
-              className="rounded-md border border-white/15 bg-white/5 px-1.5 py-1 text-[11px] text-slate-200 touch-manipulation"
-              aria-label="Fullscreen preview"
-            >
-              ⛶
-            </button>
-          </div>
-        </div>
-
-        {/* Lower Pane: Either Multi-Track Timeline OR Active CapCut Tool Panel */}
-        <div className="flex-1 min-h-0 overflow-hidden bg-[#0e1119]">
-          {mobileSheet === "timeline" ? (
+          {/* Bottom Full-Width Multi-Track Timeline */}
+          <div className="h-[225px] shrink-0">
             <StudioTimeline
               project={project}
               currentTime={currentTime}
@@ -2720,73 +2802,163 @@ export function CapCutStudio({
                 setIsPlaying(false);
                 setCurrentTime(s);
               }}
-              onSelect={(target) => {
-                setSelection(target);
-              }}
+              onSelect={handleSelectOnTimeline}
               onSelectTransitionForClip={handleSelectTransitionForClip}
               onAddMediaClick={() => mediaInputRef.current?.click()}
             />
-          ) : (
-            <div className="flex h-full flex-col">
-              <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/10 bg-[#131724] px-3">
-                <button
-                  type="button"
-                  onClick={() => setMobileSheet("timeline")}
-                  className="text-xs font-medium text-[#e6c88a]"
-                >
-                  ← Timeline
-                </button>
-                <span className="text-xs font-semibold text-white">
-                  {DOCK_TOOLS.find((t) => t.id === mobileSheet)?.label ?? "Tool"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMobileSheet("timeline")}
-                  className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] text-slate-200"
-                >
-                  Done
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto">{renderToolDrawer(mobileSheet)}</div>
-            </div>
-          )}
+          </div>
         </div>
+      ) : (
+        /* ── MOBILE CAPCUT WORKSPACE (< lg): PREVIEW ALWAYS LOCKED ON TOP ──── */
+        <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+          <div className="h-[38dvh] shrink-0 bg-[#e9eff8]">
+            <StudioCanvas
+              ref={canvasHandleRef}
+              project={project}
+              currentTime={currentTime}
+              isPlaying={isPlaying}
+              isMuted={isMuted}
+              selection={selection}
+              onTimeChange={setCurrentTime}
+              onPlayingChange={setIsPlaying}
+              onMoveLayer={handleMoveLayerOnCanvas}
+            />
+          </div>
 
-        {/* Bottom CapCut Icon Dock */}
-        <nav className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-white/10 bg-[#0d1018] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
-          {DOCK_TOOLS.map((tool) => {
-            const active = mobileSheet === tool.id;
-            return (
+          {/* Compact Mobile Transport Bar */}
+          <div className="flex h-10 shrink-0 items-center justify-between border-y border-[#d8e2f0] bg-[#ffffff] px-2.5">
+            <div className="flex items-center gap-1.5">
               <button
-                key={tool.id}
                 type="button"
-                onClick={() => openTool(tool.id)}
-                className={`flex min-w-[54px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 touch-manipulation transition ${
-                  active
-                    ? "bg-[#e6c88a] text-[#0b0d14] font-semibold"
-                    : "text-slate-300 hover:bg-white/5"
-                }`}
+                onClick={() => setIsPlaying((p) => !p)}
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1e3a5f] text-xs text-[#ffffff] touch-manipulation"
+                aria-label={isPlaying ? "Pause" : "Play"}
               >
-                <span className="text-sm leading-none">{tool.icon}</span>
-                <span className="text-[10px] leading-tight whitespace-nowrap">{tool.label}</span>
+                {isPlaying ? "❚❚" : "▶"}
               </button>
-            );
-          })}
-        </nav>
-      </div>
+              <span className="font-mono text-[11px] font-semibold text-[#16233b]">
+                {currentTime.toFixed(1)}s
+                <span className="font-normal text-[#6f829e]">
+                  {" "}
+                  / {timeline.totalDurationSec.toFixed(1)}s
+                </span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleSplitAtPlayhead}
+                className="rounded-md border border-[#cfdbee] bg-[#f5f8fd] px-2 py-1 text-[10px] font-semibold text-[#1e3a5f] touch-manipulation"
+              >
+                ✂ Split
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsMuted((m) => !m)}
+                className="rounded-md border border-[#cfdbee] bg-[#f5f8fd] px-1.5 py-1 text-[11px] text-[#1e3a5f] touch-manipulation"
+                aria-label={isMuted ? "Unmute" : "Mute"}
+              >
+                {isMuted ? "🔇" : "🔊"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowLibraryModal(true)}
+                className="rounded-md border border-[#cfdbee] bg-[#f5f8fd] px-2 py-1 text-[10px] font-semibold text-[#1e3a5f] touch-manipulation"
+              >
+                Library
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullscreenPreview(true)}
+                className="rounded-md border border-[#cfdbee] bg-[#f5f8fd] px-1.5 py-1 text-[11px] text-[#1e3a5f] touch-manipulation"
+                aria-label="Fullscreen preview"
+              >
+                ⛶
+              </button>
+            </div>
+          </div>
+
+          {/* Lower Pane: Either Multi-Track Timeline OR Active Tool Panel */}
+          <div className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]">
+            {mobileSheet === "timeline" ? (
+              <StudioTimeline
+                project={project}
+                currentTime={currentTime}
+                selection={selection}
+                zoomPxPerSec={zoomPxPerSec}
+                onZoomChange={setZoomPxPerSec}
+                onSeek={(s) => {
+                  setIsPlaying(false);
+                  setCurrentTime(s);
+                }}
+                onSelect={(target) => setSelection(target)}
+                onSelectTransitionForClip={handleSelectTransitionForClip}
+                onAddMediaClick={() => mediaInputRef.current?.click()}
+              />
+            ) : (
+              <div className="flex h-full flex-col">
+                <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#d8e2f0] bg-[#f4f7fc] px-3">
+                  <button
+                    type="button"
+                    onClick={() => setMobileSheet("timeline")}
+                    className="text-xs font-semibold text-[#1e3a5f]"
+                  >
+                    ← Timeline
+                  </button>
+                  <span className="text-xs font-bold text-[#16233b]">
+                    {DOCK_TOOLS.find((t) => t.id === mobileSheet)?.label ?? "Tool"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileSheet("timeline")}
+                    className="rounded-md bg-[#1e3a5f] px-2.5 py-0.5 text-[11px] font-semibold text-[#ffffff]"
+                  >
+                    Done
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto bg-[#ffffff]">
+                  {renderToolDrawer(mobileSheet)}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom CapCut Icon Dock */}
+          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#d8e2f0] bg-[#eef3fa] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+            {DOCK_TOOLS.map((tool) => {
+              const active = mobileSheet === tool.id;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  onClick={() => openTool(tool.id)}
+                  className={`flex min-w-[54px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 touch-manipulation transition ${
+                    active
+                      ? "bg-[#1e3a5f] text-[#ffffff] font-semibold shadow-sm"
+                      : "text-[#425878] hover:bg-[#ffffff]"
+                  }`}
+                >
+                  <span className="text-sm leading-none">{tool.icon}</span>
+                  <span className="text-[10px] leading-tight whitespace-nowrap">{tool.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       )}
 
       {/* ── FULLSCREEN PREVIEW MODAL ────────────────────────────────────────── */}
       {fullscreenPreview && (
-        <div className="fixed inset-0 z-[80] flex flex-col bg-black/95 p-3">
+        <div className="fixed inset-0 z-[80] flex flex-col bg-[#e9eff8]/95 backdrop-blur-md p-3">
           <div className="flex items-center justify-between pb-2">
-            <span className="font-mono text-xs text-slate-300">
+            <span className="font-mono text-xs font-semibold text-[#1e3a5f]">
               {currentTime.toFixed(1)}s / {timeline.totalDurationSec.toFixed(1)}s
             </span>
             <button
               type="button"
               onClick={() => setFullscreenPreview(false)}
-              className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white"
+              className="rounded-lg bg-[#1e3a5f] px-3 py-1.5 text-xs font-semibold text-[#ffffff]"
             >
               Close Fullscreen ✕
             </button>
@@ -2807,28 +2979,30 @@ export function CapCutStudio({
 
       {/* ── EXPORT MODAL ────────────────────────────────────────────────────── */}
       {showExportModal && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#121622] p-5 text-xs text-slate-100 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h2 className="font-serif text-lg font-semibold text-white">Export Video (MP4)</h2>
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-[#16233b]/45 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-[#d8e2f0] bg-[#ffffff] p-5 text-xs text-[#16233b] shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#e2eaf5] pb-3">
+              <h2 className="font-serif text-lg font-semibold text-[#1e3a5f]">
+                Export Video (MP4)
+              </h2>
               <button
                 type="button"
                 onClick={() => !isExporting && setShowExportModal(false)}
-                className="text-slate-400 hover:text-white"
+                className="text-[#526580] hover:text-[#16233b]"
               >
                 ✕
               </button>
             </div>
 
             {exportCaps && (
-              <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/30 p-2.5 text-[11px] text-emerald-200">
+              <div className="rounded-xl border border-[#a8e2cb] bg-[#ecfaf4] p-2.5 text-[11px] font-medium text-[#0e5a41]">
                 {exportCaps.summary}
               </div>
             )}
 
             <div className="space-y-3">
               <div className="space-y-1">
-                <span className="text-[11px] text-slate-400">
+                <span className="text-[11px] font-medium text-[#526580]">
                   Resolution ({project.aspectRatio ?? "9:16"})
                 </span>
                 <div className="grid grid-cols-2 gap-2">
@@ -2840,14 +3014,14 @@ export function CapCutStudio({
                         type="button"
                         disabled={isExporting}
                         onClick={() => setExportRes(r)}
-                        className={`rounded-xl border py-2 text-center font-medium ${
+                        className={`rounded-xl border py-2 text-center font-semibold ${
                           exportRes === r
-                            ? "border-[#e6c88a] bg-[#e6c88a]/20 text-[#e6c88a]"
-                            : "border-white/10 bg-white/5 text-slate-300"
+                            ? "border-[#1e3a5f] bg-[#1e3a5f] text-[#ffffff]"
+                            : "border-[#dce5f2] bg-[#f8fafd] text-[#3b506e]"
                         }`}
                       >
                         <div>{r.toUpperCase()}</div>
-                        <div className="text-[10px] opacity-75">
+                        <div className="text-[10px] opacity-80">
                           {w}×{h}
                         </div>
                       </button>
@@ -2858,7 +3032,7 @@ export function CapCutStudio({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <span className="text-[11px] text-slate-400">Frame Rate</span>
+                  <span className="text-[11px] font-medium text-[#526580]">Frame Rate</span>
                   <div className="grid grid-cols-3 gap-1">
                     {([24, 30, 60] as ExportFps[]).map((f) => (
                       <button
@@ -2866,10 +3040,10 @@ export function CapCutStudio({
                         type="button"
                         disabled={isExporting}
                         onClick={() => updateProject((p) => ({ ...p, fps: f }))}
-                        className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                        className={`rounded-lg py-1.5 text-[11px] font-semibold ${
                           (project.fps ?? 30) === f
-                            ? "bg-[#e6c88a] text-black"
-                            : "bg-white/5 text-slate-300"
+                            ? "bg-[#1e3a5f] text-[#ffffff]"
+                            : "border border-[#dce5f2] bg-[#f8fafd] text-[#3b506e]"
                         }`}
                       >
                         {f}
@@ -2878,7 +3052,7 @@ export function CapCutStudio({
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <span className="text-[11px] text-slate-400">Bitrate / Quality</span>
+                  <span className="text-[11px] font-medium text-[#526580]">Quality</span>
                   <div className="grid grid-cols-3 gap-1">
                     {(["standard", "high", "ultra"] as ExportQuality[]).map((q) => (
                       <button
@@ -2886,10 +3060,10 @@ export function CapCutStudio({
                         type="button"
                         disabled={isExporting}
                         onClick={() => setExportQuality(q)}
-                        className={`rounded-lg py-1.5 text-[10px] capitalize font-medium ${
+                        className={`rounded-lg py-1.5 text-[10px] capitalize font-semibold ${
                           exportQuality === q
-                            ? "bg-[#e6c88a] text-black"
-                            : "bg-white/5 text-slate-300"
+                            ? "bg-[#1e3a5f] text-[#ffffff]"
+                            : "border border-[#dce5f2] bg-[#f8fafd] text-[#3b506e]"
                         }`}
                       >
                         {q}
@@ -2903,12 +3077,14 @@ export function CapCutStudio({
             {isExporting && exportProgress && (
               <div className="space-y-1.5">
                 <div className="flex justify-between text-[11px]">
-                  <span className="text-slate-300">{exportProgress.message}</span>
-                  <span className="font-mono text-[#e6c88a]">{exportProgress.percent}%</span>
+                  <span className="text-[#3b506e]">{exportProgress.message}</span>
+                  <span className="font-mono font-semibold text-[#1e3a5f]">
+                    {exportProgress.percent}%
+                  </span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[#e2eaf5]">
                   <div
-                    className="h-full bg-[#e6c88a] transition-all"
+                    className="h-full bg-[#1e3a5f] transition-all"
                     style={{ width: `${exportProgress.percent}%` }}
                   />
                 </div>
@@ -2916,26 +3092,26 @@ export function CapCutStudio({
             )}
 
             {exportResult && exportResultUrl && (
-              <div className="space-y-2 rounded-xl border border-[#e6c88a]/40 bg-[#e6c88a]/10 p-3">
-                <div className="font-semibold text-[#e6c88a]">
+              <div className="space-y-2 rounded-xl border border-[#b9d3f5] bg-[#eef5ff] p-3">
+                <div className="font-semibold text-[#1e3a5f]">
                   Ready · {exportResult.width}×{exportResult.height} ·{" "}
                   {(exportResult.blob.size / (1024 * 1024)).toFixed(1)} MB
                 </div>
                 {exportResult.warning && (
-                  <p className="text-[10px] text-amber-200/90">{exportResult.warning}</p>
+                  <p className="text-[10px] text-[#8a5d16]">{exportResult.warning}</p>
                 )}
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={handleDownloadExport}
-                    className="flex-1 rounded-xl bg-[#e6c88a] py-2 font-bold text-[#0b0d14]"
+                    className="flex-1 rounded-xl bg-[#1e3a5f] py-2 font-bold text-[#ffffff]"
                   >
                     Download {exportResult.fileExtension.toUpperCase()}
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleShareExport()}
-                    className="rounded-xl border border-white/20 bg-white/10 px-3 py-2 font-medium text-white"
+                    className="rounded-xl border border-[#cdd9ea] bg-[#ffffff] px-3 py-2 font-semibold text-[#1e3a5f]"
                   >
                     Share
                   </button>
@@ -2948,7 +3124,7 @@ export function CapCutStudio({
                 <button
                   type="button"
                   onClick={() => exportAbortRef.current?.abort()}
-                  className="w-full rounded-xl border border-red-400/50 bg-red-500/20 py-2.5 font-semibold text-red-200"
+                  className="w-full rounded-xl border border-[#f5c2ca] bg-[#fff0f2] py-2.5 font-semibold text-[#b4233b]"
                 >
                   Cancel Export
                 </button>
@@ -2956,7 +3132,7 @@ export function CapCutStudio({
                 <button
                   type="button"
                   onClick={() => void handleStartExport()}
-                  className="w-full rounded-xl bg-[#e6c88a] py-2.5 font-bold text-[#0b0d14] hover:opacity-95"
+                  className="w-full rounded-xl bg-[#1e3a5f] py-2.5 font-bold text-[#ffffff] hover:bg-[#2a4d7d]"
                 >
                   {exportResult ? "Re-Export Video" : "Start Export"}
                 </button>
@@ -2968,16 +3144,16 @@ export function CapCutStudio({
 
       {/* ── SAVED PROJECTS & PRESETS MODAL ──────────────────────────────────── */}
       {showLibraryModal && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[82dvh] w-full max-w-lg flex-col rounded-2xl border border-white/15 bg-[#121622] p-5 text-xs text-slate-100 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h2 className="font-serif text-lg font-semibold text-white">
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-[#16233b]/45 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[82dvh] w-full max-w-lg flex-col rounded-2xl border border-[#d8e2f0] bg-[#ffffff] p-5 text-xs text-[#16233b] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#e2eaf5] pb-3">
+              <h2 className="font-serif text-lg font-semibold text-[#1e3a5f]">
                 Projects &amp; Reusable Presets
               </h2>
               <button
                 type="button"
                 onClick={() => setShowLibraryModal(false)}
-                className="text-slate-400 hover:text-white"
+                className="text-[#526580] hover:text-[#16233b]"
               >
                 ✕
               </button>
@@ -2998,38 +3174,38 @@ export function CapCutStudio({
                     setSelection({ kind: "none" });
                     setShowLibraryModal(false);
                   }}
-                  className="flex-1 rounded-xl border border-white/15 bg-white/5 py-2 font-medium text-white hover:border-[#e6c88a]"
+                  className="flex-1 rounded-xl border border-[#cdd9ea] bg-[#f8fafd] py-2 font-semibold text-[#1e3a5f] hover:bg-[#eaf1fb]"
                 >
                   + New Blank Project
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleSaveProject()}
-                  className="flex-1 rounded-xl bg-[#e6c88a] py-2 font-bold text-[#0b0d14]"
+                  className="flex-1 rounded-xl bg-[#1e3a5f] py-2 font-bold text-[#ffffff]"
                 >
                   Save Current Project
                 </button>
               </div>
 
               <div className="space-y-1.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                   Saved Projects (On This Device)
                 </div>
                 {savedProjects.length === 0 ? (
-                  <p className="text-slate-500">No saved projects yet.</p>
+                  <p className="text-[#6f829e]">No saved projects yet.</p>
                 ) : (
                   savedProjects.map((p) => (
                     <div
                       key={p.id}
-                      className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
+                      className="flex items-center justify-between rounded-xl border border-[#dce5f2] bg-[#f8fafd] px-3 py-2"
                     >
                       <button
                         type="button"
                         onClick={() => void handleLoadSavedProject(p.id)}
                         className="min-w-0 flex-1 text-left"
                       >
-                        <div className="truncate font-semibold text-white">{p.name}</div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="truncate font-semibold text-[#16233b]">{p.name}</div>
+                        <div className="text-[10px] text-[#5b6f8c]">
                           {p.clipCount} clips · {p.durationSec}s
                         </div>
                       </button>
@@ -3039,7 +3215,7 @@ export function CapCutStudio({
                           await deleteSavedProject(p.id);
                           await refreshLibrary();
                         }}
-                        className="ml-2 text-red-300 hover:underline"
+                        className="ml-2 font-semibold text-[#b4233b] hover:underline"
                       >
                         Delete
                       </button>
@@ -3048,8 +3224,8 @@ export function CapCutStudio({
                 )}
               </div>
 
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="space-y-2 border-t border-[#e2eaf5] pt-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                   Custom Style Presets
                 </div>
                 <div className="flex gap-1.5">
@@ -3058,12 +3234,12 @@ export function CapCutStudio({
                     value={presetNameInput}
                     onChange={(e) => setPresetNameInput(e.target.value)}
                     placeholder="Preset name (e.g. Lash Reel Look)"
-                    className="flex-1 rounded-lg border border-white/15 bg-[#0b0d14] px-2.5 py-1.5 text-xs text-white"
+                    className={FIELD_CLS}
                   />
                   <button
                     type="button"
                     onClick={() => void handleSavePreset()}
-                    className="rounded-lg bg-[#e6c88a]/20 px-3 py-1.5 font-semibold text-[#e6c88a]"
+                    className="shrink-0 rounded-lg bg-[#1e3a5f] px-3 py-1.5 font-semibold text-[#ffffff]"
                   >
                     Save Preset
                   </button>
@@ -3071,7 +3247,7 @@ export function CapCutStudio({
                 {savedPresets.map((pr) => (
                   <div
                     key={pr.id}
-                    className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
+                    className="flex items-center justify-between rounded-xl border border-[#dce5f2] bg-[#f8fafd] px-3 py-2"
                   >
                     <button
                       type="button"
@@ -3089,7 +3265,7 @@ export function CapCutStudio({
                         setShowLibraryModal(false);
                         showToast("ok", `Applied preset "${pr.name}".`);
                       }}
-                      className="text-left font-medium text-white hover:text-[#e6c88a]"
+                      className="text-left font-semibold text-[#16233b] hover:text-[#1e3a5f]"
                     >
                       {pr.name}
                     </button>
@@ -3099,7 +3275,7 @@ export function CapCutStudio({
                         await deleteTemplatePreset(pr.id);
                         await refreshLibrary();
                       }}
-                      className="text-red-300 hover:underline"
+                      className="font-semibold text-[#b4233b] hover:underline"
                     >
                       Delete
                     </button>

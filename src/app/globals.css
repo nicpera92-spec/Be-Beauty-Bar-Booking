@@ -463,3 +463,12 @@ a.lux-card:hover .lux-pill {
 .date-input-empty::-webkit-datetime-edit-year-field {
   opacity: 0;
 }
+
+/* Bright luxury light-mode scope for the dedicated Content Studio window */
+.studio-bright-theme {
+  color-scheme: light;
+}
+.studio-bright-theme h1,
+.studio-bright-theme h2 {
+  text-shadow: none !important;
+}

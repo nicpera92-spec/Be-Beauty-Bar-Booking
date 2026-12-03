@@ -151,7 +151,7 @@ export default function AdminStudioPage() {
 
   if (authorized !== true) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#090b10] text-sm text-slate-300">
+      <div className="studio-bright-theme fixed inset-0 z-50 flex items-center justify-center bg-[#f4f7fb] text-sm font-medium text-[#1e3a5f]">
         {authorized === false ? "Redirecting to admin login…" : "Opening Content Studio…"}
       </div>
     );
