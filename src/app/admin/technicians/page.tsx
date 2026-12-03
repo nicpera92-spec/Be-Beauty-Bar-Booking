@@ -44,6 +44,8 @@ export default function AdminTechniciansPage() {
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
 
   const fetchTechnicians = () => {
     fetch(`/api/admin/technicians?_=${Date.now()}`, {
@@ -103,6 +105,31 @@ export default function AdminTechniciansPage() {
     router.replace("/admin");
     return null;
   }
+
+  const moveTechnician = (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0 || target >= technicians.length || reordering) return;
+    const previous = technicians;
+    const next = [...technicians];
+    [next[index], next[target]] = [next[target], next[index]];
+    setTechnicians(next);
+    setReordering(true);
+    setOrderError(null);
+    fetch("/api/admin/technicians", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify({ ids: next.map((t) => t.id) }),
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error();
+        fetchTechnicians();
+      })
+      .catch(() => {
+        setTechnicians(previous);
+        setOrderError("Could not save the new order. Please try again.");
+      })
+      .finally(() => setReordering(false));
+  };
 
   const addTechnician = (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,14 +289,24 @@ export default function AdminTechniciansPage() {
       <h2 className="font-medium text-charcoal mb-4">
         Technicians ({technicians.length})
       </h2>
+      {technicians.length > 1 && (
+        <p className="text-xs text-slate-500 -mt-2 mb-4">
+          Use the arrows to change the order customers see technicians in when booking.
+        </p>
+      )}
+      {orderError && <p className="text-sm text-red-600 mb-3">{orderError}</p>}
       {technicians.length === 0 ? (
         <p className="text-slate-500 text-sm">No technicians yet. Add your first above.</p>
       ) : (
         <div className="space-y-4">
-          {technicians.map((t) => (
+          {technicians.map((t, index) => (
             <AdminTechnicianRow
               key={t.id}
               technician={t}
+              canMoveUp={index > 0}
+              canMoveDown={index < technicians.length - 1}
+              reordering={reordering}
+              onMove={(dir) => moveTechnician(index, dir)}
               getAuthHeaders={getAuthHeaders}
               onUpdate={fetchTechnicians}
             />
@@ -282,10 +319,18 @@ export default function AdminTechniciansPage() {
 
 function AdminTechnicianRow({
   technician,
+  canMoveUp,
+  canMoveDown,
+  reordering,
+  onMove,
   getAuthHeaders,
   onUpdate,
 }: {
   technician: Technician;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  reordering: boolean;
+  onMove: (dir: -1 | 1) => void;
   getAuthHeaders: () => Record<string, string>;
   onUpdate: () => void;
 }) {
@@ -511,6 +556,28 @@ function AdminTechnicianRow({
           )}
         </div>
         <div className="flex flex-wrap gap-2 items-center shrink-0">
+          <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden">
+            <button
+              type="button"
+              onClick={() => onMove(-1)}
+              disabled={!canMoveUp || reordering || busy}
+              className="px-2.5 py-1.5 text-charcoal/70 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-sm"
+              title="Move up"
+              aria-label={`Move ${technician.name} up`}
+            >
+              ▲
+            </button>
+            <button
+              type="button"
+              onClick={() => onMove(1)}
+              disabled={!canMoveDown || reordering || busy}
+              className="px-2.5 py-1.5 text-charcoal/70 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-sm border-l border-slate-200"
+              title="Move down"
+              aria-label={`Move ${technician.name} down`}
+            >
+              ▼
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => {
