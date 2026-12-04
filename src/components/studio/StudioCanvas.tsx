@@ -33,6 +33,7 @@ import {
   type GesturePoint,
   type TwoFingerMetrics,
 } from "@/lib/studio/gestures";
+import { advancePlaybackTime, type PlaybackRange } from "@/lib/studio/playbackScope";
 import { computeTimeline, getPreviewDimensionsForAspect } from "@/lib/studio/templates";
 import type { SafeZoneMode, SelectionTarget, StudioProject } from "@/lib/studio/types";
 
@@ -50,8 +51,11 @@ interface StudioCanvasProps {
   selection: SelectionTarget;
   safeZoneMode?: SafeZoneMode;
   pickingFocalClipId?: string | null;
+  playbackRange?: PlaybackRange | null;
+  loopSelection?: boolean;
   onTimeChange: (sec: number) => void;
   onPlayingChange: (playing: boolean) => void;
+  onTogglePlay?: () => void;
   onMoveLayer?: (target: SelectionTarget, x: number, y: number) => void;
   onTransformLayer?: (
     target: SelectionTarget,
@@ -72,8 +76,11 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     selection,
     safeZoneMode = "off",
     pickingFocalClipId = null,
+    playbackRange = null,
+    loopSelection = false,
     onTimeChange,
     onPlayingChange,
+    onTogglePlay,
     onMoveLayer,
     onTransformLayer,
     onPickFocalPoint,
@@ -155,8 +162,12 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
 
   const projectRef = useRef(project);
   const timelineRef = useRef(timeline);
+  const playbackRangeRef = useRef<PlaybackRange | null>(playbackRange);
+  const loopSelectionRef = useRef(loopSelection);
   projectRef.current = project;
   timelineRef.current = timeline;
+  playbackRangeRef.current = playbackRange;
+  loopSelectionRef.current = loopSelection;
 
   const unlockActiveVideos = useCallback(() => {
     const seeks = getRequiredVideoSeeks(
@@ -673,22 +684,40 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
       const dt = Math.min(0.1, (now - lastWallRef.current) / 1000);
       lastWallRef.current = now;
 
-      const dur = timelineRef.current.totalDurationSec;
-      let nextTime = currentTimeRef.current + dt;
-      if (nextTime >= dur) {
-        nextTime = 0;
-        if (musicAudioRef.current && projectRef.current.music) {
-          try {
-            musicAudioRef.current.currentTime = projectRef.current.music.startOffset;
-          } catch {
-            // Ignore
-          }
+      const dur = Math.max(0.05, timelineRef.current.totalDurationSec);
+      const effectiveRange: PlaybackRange = playbackRangeRef.current ?? {
+        startSec: 0,
+        endSec: dur,
+        label: "Full project",
+        isScoped: false,
+      };
+      const step = advancePlaybackTime(
+        currentTimeRef.current,
+        dt,
+        effectiveRange,
+        loopSelectionRef.current
+      );
+      currentTimeRef.current = step.nextTime;
+      onTimeChange(step.nextTime);
+
+      if (step.shouldPause) {
+        syncExtraAudioAt(step.nextTime, false);
+        drawAt(step.nextTime);
+        onPlayingChange(false);
+        return;
+      }
+
+      if (step.looped && musicAudioRef.current && projectRef.current.music) {
+        try {
+          const m = projectRef.current.music;
+          const mDur = Math.max(0.5, m.duration || 30);
+          musicAudioRef.current.currentTime = (m.startOffset + step.nextTime) % mDur;
+        } catch {
+          // Ignore
         }
       }
-      currentTimeRef.current = nextTime;
-      onTimeChange(nextTime);
-      syncExtraAudioAt(nextTime, true);
-      drawAt(nextTime);
+      syncExtraAudioAt(step.nextTime, true);
+      drawAt(step.nextTime);
       rafRef.current = requestAnimationFrame(tick);
     };
 
@@ -1023,7 +1052,11 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
       if (!isPlaying) {
         unlockActiveVideos();
       }
-      onPlayingChange(!isPlaying);
+      if (onTogglePlay) {
+        onTogglePlay();
+      } else {
+        onPlayingChange(!isPlaying);
+      }
     }
   };
 

@@ -29,6 +29,11 @@ import {
   toggleVideoEffectOnRange,
 } from "@/lib/studio/effectStack";
 import {
+  computePlayStartTime,
+  resolvePlaybackRange,
+  type PlaybackRange,
+} from "@/lib/studio/playbackScope";
+import {
   PLATFORM_EXPORT_PRESETS,
   getPlatformExportPreset,
   prepareProjectForExport,
@@ -469,7 +474,10 @@ export function CapCutStudio({
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [loopSelection, setLoopSelection] = useState(false);
+  const [playFullOverride, setPlayFullOverride] = useState(false);
   const [selection, setSelection] = useState<SelectionTarget>({ kind: "none" });
+  const autoPreviewTimerRef = useRef<number | null>(null);
   const [desktopTool, setDesktopTool] = useState<StudioToolTab>("media");
   const [mobileSheet, setMobileSheet] = useState<StudioToolTab>("timeline");
   const [zoomPxPerSec, setZoomPxPerSec] = useState(56);
@@ -566,6 +574,92 @@ export function CapCutStudio({
   const exportAbortRef = useRef<AbortController | null>(null);
 
   const timeline = useMemo(() => computeTimeline(project), [project]);
+
+  // Reset full-project override whenever the user selects a different timeline item
+  const selectionKey =
+    selection.kind === "none" || selection.kind === "brandCard"
+      ? selection.kind
+      : `${selection.kind}:${selection.id}`;
+  useEffect(() => {
+    setPlayFullOverride(false);
+  }, [selectionKey]);
+
+  useEffect(() => {
+    return () => {
+      if (autoPreviewTimerRef.current !== null) {
+        window.clearTimeout(autoPreviewTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scopedRangeWithoutOverride = useMemo(
+    () => resolvePlaybackRange(project, timeline, selection, false),
+    [project, timeline, selection]
+  );
+
+  const playbackRange: PlaybackRange = useMemo(
+    () => resolvePlaybackRange(project, timeline, selection, playFullOverride),
+    [project, timeline, selection, playFullOverride]
+  );
+
+  const handleTogglePlay = useCallback(
+    (opts?: { forceFull?: boolean }) => {
+      if (autoPreviewTimerRef.current !== null) {
+        window.clearTimeout(autoPreviewTimerRef.current);
+        autoPreviewTimerRef.current = null;
+      }
+      if (opts?.forceFull) {
+        setPlayFullOverride(true);
+        const fullRange: PlaybackRange = {
+          startSec: 0,
+          endSec: Math.max(0.05, timeline.totalDurationSec),
+          label: "Full project",
+          isScoped: false,
+        };
+        canvasHandleRef.current?.unlockPlayback();
+        setCurrentTime(computePlayStartTime(currentTime, fullRange));
+        setIsPlaying(true);
+        return;
+      }
+      if (isPlaying) {
+        setIsPlaying(false);
+        return;
+      }
+      canvasHandleRef.current?.unlockPlayback();
+      const startAt = computePlayStartTime(currentTime, playbackRange);
+      setCurrentTime(startAt);
+      setIsPlaying(true);
+    },
+    [currentTime, isPlaying, playbackRange, timeline.totalDurationSec]
+  );
+
+  /**
+   * Immediately previews the active edit in-place:
+   * unlocks video playback synchronously inside the user tap gesture,
+   * then smoothly starts selection-scoped playback (debounced so rapid taps don't stutter).
+   */
+  const triggerEditAutoPreview = useCallback(
+    (overrideRange?: { startSec: number; endSec: number }) => {
+      if (project.clips.every((c) => c.isPlaceholder)) return;
+      canvasHandleRef.current?.unlockPlayback();
+      if (autoPreviewTimerRef.current !== null) {
+        window.clearTimeout(autoPreviewTimerRef.current);
+      }
+      const targetStart = overrideRange
+        ? overrideRange.startSec
+        : playbackRange.isScoped
+          ? playbackRange.startSec
+          : currentTime >= Math.max(0.1, timeline.totalDurationSec - 0.15)
+            ? 0
+            : currentTime;
+      autoPreviewTimerRef.current = window.setTimeout(() => {
+        autoPreviewTimerRef.current = null;
+        setCurrentTime(targetStart);
+        setIsPlaying(true);
+      }, 75);
+    },
+    [currentTime, playbackRange, project.clips, timeline.totalDurationSec]
+  );
   const firstImageUrl = useMemo(
     () => project.clips.find((c) => c.kind === "image")?.objectUrl,
     [project.clips]
@@ -802,10 +896,7 @@ export function CapCutStudio({
         else handleUndo();
       } else if (e.code === "Space") {
         e.preventDefault();
-        setIsPlaying((p) => {
-          if (!p) canvasHandleRef.current?.unlockPlayback();
-          return !p;
-        });
+        handleTogglePlay();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         setIsPlaying(false);
@@ -818,7 +909,7 @@ export function CapCutStudio({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleUndo, handleRedo, project.fps, timeline.totalDurationSec]);
+  }, [handleUndo, handleRedo, handleTogglePlay, project.fps, timeline.totalDurationSec]);
 
   // ── NAVIGATION: Back to Admin & Pop Out to New Window ───────────────────────
   const handleBackToAdmin = () => {
@@ -1138,8 +1229,24 @@ export function CapCutStudio({
         clips: prev.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
         updatedAt: Date.now(),
       }));
+      if (
+        patch.colorGrade !== undefined ||
+        patch.reversed !== undefined ||
+        patch.speed !== undefined ||
+        patch.motion !== undefined ||
+        patch.transitionIn !== undefined
+      ) {
+        const idx = project.clips.findIndex((c) => c.id === clipId);
+        const seg =
+          idx >= 0
+            ? timeline.segments.find((s) => s.kind === "clip" && s.clipIndex === idx)
+            : undefined;
+        triggerEditAutoPreview(
+          seg ? { startSec: seg.startSec, endSec: seg.endSec } : undefined
+        );
+      }
     },
-    [updateProject]
+    [project.clips, timeline.segments, triggerEditAutoPreview, updateProject]
   );
 
   const handleDuplicateClip = (clipId: string) => {
@@ -1309,8 +1416,10 @@ export function CapCutStudio({
         "ok",
         `Replaced ${result.replacedNames.join(", ")} with "${name}" on ${target.label}.`
       );
+      triggerEditAutoPreview({ startSec: target.startSec, endSec: target.endSec });
     } else {
       showToast("ok", `Added "${name}" to ${target.label}.`);
+      triggerEditAutoPreview({ startSec: target.startSec, endSec: target.endSec });
     }
   };
 
@@ -2117,13 +2226,14 @@ export function CapCutStudio({
       currentTime={currentTime}
       totalDurationSec={timeline.totalDurationSec}
       onUpdateClip={handleUpdateClip}
-      onApplyTransitionToAll={(style) =>
+      onApplyTransitionToAll={(style) => {
         updateProject((prev) => ({
           ...prev,
           transition: style,
           clips: prev.clips.map((c) => ({ ...c, transitionIn: style })),
-        }))
-      }
+        }));
+        triggerEditAutoPreview();
+      }}
       onSplitAtPlayhead={handleSplitAtPlayhead}
       onFreezeFrame={() => void handleFreezeFrame()}
       onExtractClipAudio={(c) => void handleExtractClipAudio(c)}
@@ -3200,6 +3310,8 @@ export function CapCutStudio({
                       }));
                       if (nextGrade === "natural" && f.id !== "natural") {
                         showToast("info", `Turned off "${f.label}" filter.`);
+                      } else {
+                        triggerEditAutoPreview();
                       }
                     }}
                     className={`overflow-hidden rounded-xl border p-1.5 text-left transition hover:shadow-sm ${
@@ -4301,6 +4413,57 @@ export function CapCutStudio({
       </div>
     ) : null;
 
+  // Selection-scoped playback indicator chip (shown in transport bar when a clip/section is selected)
+  const selectionPlaybackChip = playbackRange.isScoped ? (
+    <div
+      data-selection-play-chip="true"
+      data-play-scope="selection"
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#c7d2fe] bg-[#eef2ff] pl-2 pr-1 py-0.5 text-[10px] font-semibold text-[#3730a3]"
+    >
+      <span className="truncate max-w-[115px]" title={`Scoped to ${playbackRange.label}`}>
+        {isPlaying ? "Playing sel" : "Selection"} {playbackRange.startSec.toFixed(1)}–{playbackRange.endSec.toFixed(1)}s
+      </span>
+      <button
+        type="button"
+        data-loop-selection-btn="true"
+        aria-pressed={loopSelection}
+        onClick={() => setLoopSelection((v) => !v)}
+        title={loopSelection ? "Loop selection ON (tap to stop at end)" : "Loop selected section"}
+        aria-label={loopSelection ? "Disable selection loop" : "Loop selected section"}
+        className={`inline-flex h-5 items-center rounded-full px-1.5 text-[10px] font-bold touch-manipulation transition ${
+          loopSelection
+            ? "bg-[#4f46e5] text-[#ffffff]"
+            : "bg-[#ffffff] text-[#4338ca] hover:bg-[#e0e7ff]"
+        }`}
+      >
+        ↻
+      </button>
+      <button
+        type="button"
+        data-play-full-btn="true"
+        onClick={() => handleTogglePlay({ forceFull: true })}
+        title="Play full project instead of only this selection"
+        aria-label="Play full project"
+        className="inline-flex h-5 items-center rounded-full bg-[#ffffff] px-1.5 text-[10px] font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
+      >
+        Full
+      </button>
+    </div>
+  ) : scopedRangeWithoutOverride.isScoped && playFullOverride ? (
+    <button
+      type="button"
+      data-selection-play-chip="true"
+      data-play-scope="full"
+      onClick={() => setPlayFullOverride(false)}
+      title="Switch Play back to selected clip only"
+      aria-label="Scope playback to selected clip"
+      className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-[#cbd5e1] bg-[#f8fafc] px-2 text-[10px] font-semibold text-[#475569] hover:bg-[#eef2ff] hover:text-[#4338ca] touch-manipulation"
+    >
+      <span>Full</span>
+      <span className="text-[#6366f1]">· Sel</span>
+    </button>
+  ) : null;
+
   // Floating Clip Selection Action Bar (anchored directly above the timeline when a real clip is selected)
   const QUICK_SPEED_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
   const selectedRealClip =
@@ -4797,8 +4960,11 @@ export function CapCutStudio({
                   selection={selection}
                   safeZoneMode={safeZoneMode}
                   pickingFocalClipId={pickingFocalClipId}
+                  playbackRange={playbackRange}
+                  loopSelection={loopSelection}
                   onTimeChange={setCurrentTime}
                   onPlayingChange={setIsPlaying}
+                  onTogglePlay={() => handleTogglePlay()}
                   onMoveLayer={handleMoveLayerOnCanvas}
                   onTransformLayer={handleTransformLayerOnCanvas}
                   onPickFocalPoint={handlePickFocalPoint}
@@ -4812,11 +4978,12 @@ export function CapCutStudio({
               {activeIndicatorsBar}
 
               {/* Desktop Transport Bar */}
-              <div className="flex h-11 shrink-0 items-center justify-between border-t border-[#e2e7f4] bg-[#ffffff] px-4">
-                <div className="flex items-center gap-2 font-mono text-xs text-[#526580]">
+              <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-t border-[#e2e7f4] bg-[#ffffff] px-3">
+                <div className="flex min-w-0 items-center gap-2 font-mono text-xs text-[#526580]">
                   <span className="font-bold text-[#4f46e5]">{currentTime.toFixed(2)}s</span>
                   <span className="text-[#9eb0c9]">/</span>
                   <span>{timeline.totalDurationSec.toFixed(2)}s</span>
+                  {selectionPlaybackChip}
                 </div>
 
                 <div className="flex items-center gap-1.5">
@@ -4833,12 +5000,26 @@ export function CapCutStudio({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (!isPlaying) canvasHandleRef.current?.unlockPlayback();
-                      setIsPlaying((p) => !p);
-                    }}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-[#ffffff] shadow-[0_3px_10px_rgba(124,58,237,0.35)] hover:opacity-95 transition"
-                    title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+                    data-play-btn="true"
+                    data-play-scope={playbackRange.isScoped ? "selection" : "full"}
+                    onClick={() => handleTogglePlay()}
+                    className={`flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-[#ffffff] shadow-[0_3px_10px_rgba(124,58,237,0.35)] hover:opacity-95 transition ${
+                      playbackRange.isScoped ? "ring-2 ring-[#6366f1]/45 ring-offset-1" : ""
+                    }`}
+                    title={
+                      isPlaying
+                        ? "Pause (Space)"
+                        : playbackRange.isScoped
+                          ? `Play selection (${playbackRange.startSec.toFixed(1)}–${playbackRange.endSec.toFixed(1)}s) (Space)`
+                          : "Play full project (Space)"
+                    }
+                    aria-label={
+                      isPlaying
+                        ? "Pause"
+                        : playbackRange.isScoped
+                          ? "Play selection"
+                          : "Play full project"
+                    }
                   >
                     {isPlaying ? "❚❚" : "▶"}
                   </button>
@@ -4970,8 +5151,11 @@ export function CapCutStudio({
               selection={selection}
               safeZoneMode={safeZoneMode}
               pickingFocalClipId={pickingFocalClipId}
+              playbackRange={playbackRange}
+              loopSelection={loopSelection}
               onTimeChange={setCurrentTime}
               onPlayingChange={setIsPlaying}
+              onTogglePlay={() => handleTogglePlay()}
               onMoveLayer={handleMoveLayerOnCanvas}
               onTransformLayer={handleTransformLayerOnCanvas}
               onPickFocalPoint={handlePickFocalPoint}
@@ -5027,26 +5211,40 @@ export function CapCutStudio({
           {activeIndicatorsBar}
 
           {/* Compact Mobile Transport Bar */}
-          <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#ffffff] px-2.5">
-            <div className="flex items-center gap-1.5">
+          <div className="flex h-10 shrink-0 items-center justify-between gap-1 overflow-x-auto border-b border-[#e2e7f4] bg-[#ffffff] px-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  if (!isPlaying) canvasHandleRef.current?.unlockPlayback();
-                  setIsPlaying((p) => !p);
-                }}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-xs text-[#ffffff] shadow-sm touch-manipulation"
-                aria-label={isPlaying ? "Pause" : "Play"}
+                data-play-btn="true"
+                data-play-scope={playbackRange.isScoped ? "selection" : "full"}
+                onClick={() => handleTogglePlay()}
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-xs text-[#ffffff] shadow-sm touch-manipulation ${
+                  playbackRange.isScoped ? "ring-2 ring-[#6366f1]/45 ring-offset-1" : ""
+                }`}
+                title={
+                  isPlaying
+                    ? "Pause"
+                    : playbackRange.isScoped
+                      ? `Play selection (${playbackRange.startSec.toFixed(1)}–${playbackRange.endSec.toFixed(1)}s)`
+                      : "Play full project"
+                }
+                aria-label={
+                  isPlaying
+                    ? "Pause"
+                    : playbackRange.isScoped
+                      ? "Play selection"
+                      : "Play full project"
+                }
               >
                 {isPlaying ? "❚❚" : "▶"}
               </button>
-              <span className="font-mono text-[11px] font-bold text-[#4f46e5]">
+              <span className="font-mono text-[11px] font-bold text-[#4f46e5] whitespace-nowrap">
                 {currentTime.toFixed(1)}s
                 <span className="font-normal text-[#6f829e]">
-                  {" "}
-                  / {timeline.totalDurationSec.toFixed(1)}s
+                  /{timeline.totalDurationSec.toFixed(1)}s
                 </span>
               </span>
+              {selectionPlaybackChip}
             </div>
 
             <div className="flex items-center gap-1">
@@ -5237,11 +5435,11 @@ export function CapCutStudio({
                     <button
                       type="button"
                       onClick={() => setMobileSheet("timeline")}
-                      className={`rounded-md px-2.5 py-0.5 text-[11px] font-semibold ${
-                        activeMeta?.activeCls ?? "bg-[#6366f1] text-[#ffffff]"
-                      }`}
+                      aria-label="Close panel"
+                      title="Close panel"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#d6def0] bg-[#ffffff] text-xs font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
                     >
-                      Done
+                      ✕
                     </button>
                   </div>
                   <div className="flex-1 overflow-y-auto bg-[#ffffff]">
@@ -5322,8 +5520,11 @@ export function CapCutStudio({
               isPlaying={isPlaying}
               isMuted={isMuted}
               selection={{ kind: "none" }}
+              playbackRange={playbackRange}
+              loopSelection={loopSelection}
               onTimeChange={setCurrentTime}
               onPlayingChange={setIsPlaying}
+              onTogglePlay={() => handleTogglePlay()}
             />
           </div>
         </div>

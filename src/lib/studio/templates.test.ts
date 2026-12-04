@@ -26,6 +26,11 @@ import {
 } from "./captions";
 import { SFX_PRESETS, generateSfxWavBlob } from "./sfx";
 import { reverseFloat32SamplesInPlace } from "./audio";
+import {
+  advancePlaybackTime,
+  computePlayStartTime,
+  resolvePlaybackRange,
+} from "./playbackScope";
 import { AUTO_EDIT_VIBES, buildAutoEditProject } from "./autoEdit";
 import {
   MAX_STACKED_EFFECTS_PER_CLIP,
@@ -705,6 +710,46 @@ assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher 
   const samples = new Float32Array([0.1, 0.2, 0.3, 0.4, 0.5]);
   reverseFloat32SamplesInPlace(samples);
   assert.deepEqual(Array.from(samples).map((v) => Number(v.toFixed(1))), [0.5, 0.4, 0.3, 0.2, 0.1]);
+}
+
+// 28. Selection-scoped playback range, start time, stop-at-outPoint, loop, and full-project override
+{
+  const p = createDefaultProject();
+  p.useManualTimeline = true;
+  p.clips = [makeClip("s1", "video", 3), makeClip("s2", "video", 4)];
+  const tl = computeTimeline(p);
+
+  const fullRange = resolvePlaybackRange(p, tl, { kind: "none" }, false);
+  assert.equal(fullRange.isScoped, false);
+  assert.equal(fullRange.startSec, 0);
+  assert.ok(fullRange.endSec >= 6.9);
+
+  const clip2Range = resolvePlaybackRange(p, tl, { kind: "clip", id: "s2" }, false);
+  assert.equal(clip2Range.isScoped, true);
+  assert.ok(Math.abs(clip2Range.startSec - 3) < 0.05);
+  assert.ok(Math.abs(clip2Range.endSec - 7) < 0.05);
+
+  const forcedFull = resolvePlaybackRange(p, tl, { kind: "clip", id: "s2" }, true);
+  assert.equal(forcedFull.isScoped, false);
+  assert.equal(forcedFull.startSec, 0);
+
+  // Starting outside selection jumps to selection startSec
+  assert.equal(computePlayStartTime(0.5, clip2Range), clip2Range.startSec);
+  // Starting inside selection resumes from playhead
+  assert.equal(computePlayStartTime(4.2, clip2Range), 4.2);
+  // Starting at/past endSec jumps back to startSec
+  assert.equal(computePlayStartTime(clip2Range.endSec, clip2Range), clip2Range.startSec);
+
+  // Non-looping scoped playback stops cleanly at outPoint
+  const endStep = advancePlaybackTime(clip2Range.endSec - 0.02, 0.05, clip2Range, false);
+  assert.equal(endStep.shouldPause, true);
+  assert.equal(endStep.nextTime, clip2Range.endSec);
+
+  // Looping scoped playback wraps back to inPoint
+  const loopStep = advancePlaybackTime(clip2Range.endSec - 0.02, 0.05, clip2Range, true);
+  assert.equal(loopStep.shouldPause, false);
+  assert.equal(loopStep.looped, true);
+  assert.equal(loopStep.nextTime, clip2Range.startSec);
 }
 
 console.log("All Content Studio + CapCut engine unit tests passed!");
