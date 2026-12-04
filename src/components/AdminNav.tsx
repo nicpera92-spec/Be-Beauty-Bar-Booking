@@ -4,6 +4,35 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import TutorialPopover, { type TutorialStep } from "@/components/TutorialPopover";
 
+const ICON_BTN =
+  "inline-flex shrink-0 items-center justify-center h-[34px] min-w-[34px] sm:h-auto sm:min-h-[38px] sm:min-w-[38px] rounded-lg border border-slate-200 text-charcoal/70 hover:text-navy hover:bg-slate-50 hover:border-slate-300 transition touch-manipulation";
+
+const smallIconProps = {
+  className: "w-[18px] h-[18px]",
+  fill: "none",
+  viewBox: "0 0 24 24",
+  strokeWidth: 1.7,
+  stroke: "currentColor",
+} as const;
+
+const ARROW_LEFT_ICON = (
+  <svg {...smallIconProps} aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+  </svg>
+);
+
+const KEY_ICON = (
+  <svg {...smallIconProps} aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z" />
+  </svg>
+);
+
+const LOGOUT_ICON = (
+  <svg {...smallIconProps} aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
+  </svg>
+);
+
 const OWNER_TUTORIAL: TutorialStep[] = [
   {
     title: "Welcome to your dashboard",
@@ -170,25 +199,30 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
 
   return (
     <header className="mb-6 rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5 sm:py-4 border-b border-slate-100">
-        <div className="min-w-0 flex flex-wrap items-center gap-2">
-          <h1 className="font-serif text-lg sm:text-xl font-semibold text-charcoal leading-tight truncate">
-            Hello{staffName ? `, ${staffName}` : ""}
+      <div className="flex flex-nowrap items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-4 border-b border-slate-100">
+        <div className="min-w-0 flex flex-1 items-center gap-1.5 sm:gap-2">
+          <h1 className="min-w-0 font-serif text-base sm:text-xl font-semibold text-charcoal leading-tight truncate">
+            <span className="sm:hidden">Hi</span>
+            <span className="hidden sm:inline">Hello</span>
+            {staffName ? `, ${staffName}` : ""}
           </h1>
           <span
-            className={`inline-block text-[11px] font-medium px-2 py-0.5 rounded-full ${
+            className={`shrink-0 inline-block text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-full ${
               staffRole === "master" ? "bg-amber-50 text-amber-700" : "bg-navy/10 text-navy"
             }`}
           >
             {staffRole === "master" ? "Owner" : "Technician"}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <Link
             href="/book"
-            className="inline-flex items-center min-h-[38px] px-3 py-1.5 rounded-lg text-sm text-charcoal/70 hover:text-charcoal hover:bg-slate-50 transition"
+            title="Back to booking page"
+            aria-label="Back to booking page"
+            className={`${ICON_BTN} sm:min-w-0 sm:px-3 sm:py-1.5 sm:text-sm sm:border-transparent sm:hover:border-transparent`}
           >
-            ← Booking page
+            <span className="sm:hidden">{ARROW_LEFT_ICON}</span>
+            <span className="hidden sm:inline whitespace-nowrap">← Booking page</span>
           </Link>
           {staffRole === "master" ? (
             <>
@@ -197,7 +231,7 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
                 onClick={prepareStudioHandoff}
                 title="Content Studio"
                 aria-label="Content Studio"
-                className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 text-charcoal/70 hover:text-navy hover:bg-slate-50 hover:border-slate-300 transition"
+                className={ICON_BTN}
               >
                 {ADMIN_NAV_ICONS.studio}
               </Link>
@@ -205,7 +239,7 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
                 href="/admin/settings"
                 title="Business settings"
                 aria-label="Business settings"
-                className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 text-charcoal/70 hover:text-navy hover:bg-slate-50 hover:border-slate-300 transition"
+                className={ICON_BTN}
               >
                 {ADMIN_NAV_ICONS.settings}
               </Link>
@@ -214,17 +248,23 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
             <>
               <Link
                 href="/admin/change-password"
-                className="inline-flex items-center min-h-[38px] px-3 py-1.5 rounded-lg text-sm text-charcoal/70 hover:text-charcoal hover:bg-slate-50 transition"
+                title="Change password"
+                aria-label="Change password"
+                className={`${ICON_BTN} sm:min-w-0 sm:px-3 sm:py-1.5 sm:text-sm sm:border-transparent sm:hover:border-transparent`}
               >
-                Change password
+                <span className="sm:hidden">{KEY_ICON}</span>
+                <span className="hidden sm:inline whitespace-nowrap">Change password</span>
               </Link>
               {onLogout && (
                 <button
                   type="button"
                   onClick={onLogout}
-                  className="inline-flex items-center min-h-[38px] px-3.5 py-1.5 rounded-lg border border-slate-200 text-sm font-medium text-charcoal hover:bg-slate-50 hover:border-slate-300 transition"
+                  title="Log out"
+                  aria-label="Log out"
+                  className={`${ICON_BTN} sm:min-w-0 sm:px-3.5 sm:py-1.5 sm:text-sm sm:font-medium sm:!text-charcoal sm:border-slate-200`}
                 >
-                  Log out
+                  <span className="sm:hidden">{LOGOUT_ICON}</span>
+                  <span className="hidden sm:inline whitespace-nowrap">Log out</span>
                 </button>
               )}
             </>
@@ -233,7 +273,9 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
             steps={staffRole === "master" ? OWNER_TUTORIAL : TECHNICIAN_TUTORIAL}
             storageKey={`admin-tutorial-seen-${staffRole}`}
             label="How to use the dashboard"
-            buttonClassName="min-h-[38px] min-w-[38px]"
+            buttonClassName="h-[34px] w-[34px] sm:h-[38px] sm:w-[38px] rounded-lg"
+            idleClassName="border border-slate-200 text-charcoal/70 hover:text-navy hover:bg-slate-50 hover:border-slate-300"
+            activeClassName="border border-navy bg-navy text-white"
           />
         </div>
       </div>

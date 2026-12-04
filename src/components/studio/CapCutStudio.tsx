@@ -70,6 +70,7 @@ import type {
 } from "@/lib/studio/types";
 import TutorialPopover, { type TutorialStep } from "@/components/TutorialPopover";
 import { EffectPreviewThumb } from "./EffectPreviewThumb";
+import { useStudioTheme } from "./useStudioTheme";
 import { StudioCanvas, type StudioCanvasHandle } from "./StudioCanvas";
 import {
   FILTER_OPTIONS,
@@ -327,6 +328,7 @@ export function CapCutStudio({
   instagramHandle,
 }: CapCutStudioProps) {
   const router = useRouter();
+  const { theme, toggleTheme } = useStudioTheme();
   const canvasHandleRef = useRef<StudioCanvasHandle | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const overlayInputRef = useRef<HTMLInputElement | null>(null);
@@ -2805,11 +2807,33 @@ export function CapCutStudio({
             </button>
           )}
 
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            aria-pressed={theme === "dark"}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#fde68a] bg-[#fffbeb] text-[#b45309] transition hover:bg-[#fef3c7] touch-manipulation"
+          >
+            {theme === "dark" ? (
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" />
+              </svg>
+            )}
+          </button>
+
           <TutorialPopover
             steps={STUDIO_TUTORIAL_STEPS}
             storageKey="studio-tutorial-seen"
             label="How to use Studio"
-            buttonClassName="h-8 w-8"
+            buttonClassName="h-8 w-8 rounded-lg"
+            idleClassName="border border-[#e2e7f4] bg-[#ffffff] text-[#4f46e5] hover:bg-[#eef2ff]"
+            activeClassName="border border-[#6366f1] bg-[#6366f1] text-[#ffffff]"
           />
 
           <button

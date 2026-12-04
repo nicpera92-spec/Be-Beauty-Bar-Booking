@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CapCutStudio } from "@/components/studio/CapCutStudio";
+import { useStudioTheme } from "@/components/studio/useStudioTheme";
 import type { StudioServiceOption } from "@/lib/studio/types";
 
 const ADMIN_TOKEN_KEY = "admin-token";
@@ -55,6 +56,7 @@ type RawService = {
 
 export default function AdminStudioPage() {
   const router = useRouter();
+  useStudioTheme();
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [services, setServices] = useState<StudioServiceOption[]>([]);
   const [businessName, setBusinessName] = useState<string | undefined>(undefined);

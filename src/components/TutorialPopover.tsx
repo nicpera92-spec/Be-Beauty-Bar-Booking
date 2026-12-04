@@ -13,6 +13,8 @@ type TutorialPopoverProps = {
   storageKey: string;
   label: string;
   buttonClassName?: string;
+  idleClassName?: string;
+  activeClassName?: string;
   autoOpen?: boolean;
 };
 
@@ -21,6 +23,8 @@ export default function TutorialPopover({
   storageKey,
   label,
   buttonClassName = "",
+  idleClassName = "border border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] hover:border-[#818cf8] hover:bg-[#e0e7ff]",
+  activeClassName = "border border-[#6366f1] bg-[#6366f1] text-[#ffffff]",
   autoOpen = true,
 }: TutorialPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -103,7 +107,9 @@ export default function TutorialPopover({
         aria-label={label}
         aria-expanded={open}
         title={label}
-        className={`inline-flex items-center justify-center rounded-full border border-[#c7d2fe] bg-[#eef2ff] text-sm font-bold text-[#4338ca] transition hover:border-[#818cf8] hover:bg-[#e0e7ff] touch-manipulation ${buttonClassName}`}
+        className={`inline-flex items-center justify-center text-sm font-bold transition touch-manipulation ${
+          open ? activeClassName : idleClassName
+        } ${buttonClassName}`}
       >
         ?
       </button>
