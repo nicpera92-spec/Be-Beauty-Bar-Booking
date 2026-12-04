@@ -2,6 +2,52 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import TutorialPopover, { type TutorialStep } from "@/components/TutorialPopover";
+
+const OWNER_TUTORIAL: TutorialStep[] = [
+  {
+    title: "Welcome to your dashboard",
+    body: "Everything for running the salon lives in the tabs below. Here is a 30-second tour.",
+  },
+  {
+    title: "Bookings and Calendar",
+    body: "Bookings lists every appointment so you can confirm, reschedule or cancel. Calendar shows the same appointments by day.",
+    tip: "Check Bookings first thing each morning.",
+  },
+  {
+    title: "Technicians and Services",
+    body: "Technicians is where you add staff and their logins. Services is your menu: names, prices and how long each takes.",
+  },
+  {
+    title: "Stats and Gift certificates",
+    body: "Stats shows how the business is doing. Gift certificates lets you create and track vouchers.",
+  },
+  {
+    title: "Studio and Settings",
+    body: "The film-reel icon at the top opens Content Studio to make promo videos. The gear icon holds business settings.",
+    tip: "Tap the ? any time to see this tour again.",
+  },
+];
+
+const TECHNICIAN_TUTORIAL: TutorialStep[] = [
+  {
+    title: "Welcome",
+    body: "You have three tabs below to manage your own work. Here is a quick tour.",
+  },
+  {
+    title: "My services",
+    body: "Choose which services you offer and check their prices and durations.",
+  },
+  {
+    title: "My calendar",
+    body: "See your upcoming appointments by day so you know what is coming.",
+  },
+  {
+    title: "My hours",
+    body: "Set the days and times you are available. Clients can only book inside these hours.",
+    tip: "Tap the ? any time to see this tour again.",
+  },
+];
 
 const iconProps = {
   className: "w-[18px] h-[18px]",
@@ -183,6 +229,12 @@ export default function AdminNav({ staffRole, staffName, onLogout }: AdminNavPro
               )}
             </>
           )}
+          <TutorialPopover
+            steps={staffRole === "master" ? OWNER_TUTORIAL : TECHNICIAN_TUTORIAL}
+            storageKey={`admin-tutorial-seen-${staffRole}`}
+            label="How to use the dashboard"
+            buttonClassName="min-h-[38px] min-w-[38px]"
+          />
         </div>
       </div>
 

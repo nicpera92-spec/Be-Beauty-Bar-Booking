@@ -68,6 +68,7 @@ import type {
   TimingMode,
   VideoEffectType,
 } from "@/lib/studio/types";
+import TutorialPopover, { type TutorialStep } from "@/components/TutorialPopover";
 import { EffectPreviewThumb } from "./EffectPreviewThumb";
 import { StudioCanvas, type StudioCanvasHandle } from "./StudioCanvas";
 import {
@@ -77,6 +78,36 @@ import {
   TRANSITION_OPTIONS,
 } from "./StudioInspector";
 import { StudioTimeline } from "./StudioTimeline";
+
+const STUDIO_TUTORIAL_STEPS: TutorialStep[] = [
+  {
+    title: "Welcome to Studio",
+    body: "Make a short promo video in a few minutes: add clips, polish them, export, and post. Tap Next for the 5 quick steps.",
+    tip: "Not sure where to start? Open Templates for a ready-made look.",
+  },
+  {
+    title: "1. Add your clips",
+    body: "Open Media and upload videos or photos from your device. Tap a file to drop it on the timeline at the bottom.",
+  },
+  {
+    title: "2. Trim and arrange",
+    body: "Tap a clip on the timeline, then use Edit to split, trim or delete it. Drag clips left or right to reorder them.",
+    tip: "Made a mistake? Undo is the arrow at the top.",
+  },
+  {
+    title: "3. Make it look great",
+    body: "Filters change the color, Effects add motion and glow. Every button shows a live preview, so just tap one you like.",
+  },
+  {
+    title: "4. Add text and sound",
+    body: "Text adds titles, Captions adds subtitles, Audio adds music and sound effects. Use Ratio to pick 9:16 for Reels and Stories.",
+  },
+  {
+    title: "5. Export and post",
+    body: "Tap Export, then Start Export. When it's ready, use Post to Instagram or Download to save the video.",
+    tip: "Tap Save often. Your projects are listed under Projects.",
+  },
+];
 
 export type StudioToolTab =
   | "timeline"
@@ -2773,6 +2804,13 @@ export function CapCutStudio({
               ↗
             </button>
           )}
+
+          <TutorialPopover
+            steps={STUDIO_TUTORIAL_STEPS}
+            storageKey="studio-tutorial-seen"
+            label="How to use Studio"
+            buttonClassName="h-8 w-8"
+          />
 
           <button
             type="button"
