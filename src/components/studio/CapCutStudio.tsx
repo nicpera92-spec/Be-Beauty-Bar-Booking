@@ -385,6 +385,7 @@ export function CapCutStudio({
     null
   );
   const [showExportModal, setShowExportModal] = useState(false);
+  const [igCaption, setIgCaption] = useState<string | null>(null);
   const [showLibraryModal, setShowLibraryModal] = useState(false);
 
   // Storage & Presets
@@ -1235,6 +1236,47 @@ export function CapCutStudio({
     } else {
       handleDownloadExport();
     }
+  };
+
+  const defaultInstagramCaption = useMemo(() => {
+    const parts = [
+      project.text.headline?.trim(),
+      project.text.subheadline?.trim(),
+      project.text.ctaText?.trim(),
+      project.branding.bookingUrl ? `Book: ${project.branding.bookingUrl}` : "",
+      project.branding.handle?.trim(),
+    ].filter(Boolean);
+    return parts.join("\n");
+  }, [project.text, project.branding]);
+
+  const instagramCaption = igCaption ?? defaultInstagramCaption;
+
+  const handlePostToInstagram = async () => {
+    if (!exportResult) return;
+    try {
+      await navigator.clipboard?.writeText(instagramCaption);
+    } catch {
+      // Clipboard may be unavailable; caption stays visible in the modal.
+    }
+    const file = new File([exportResult.blob], exportResult.filename, {
+      type: exportResult.mimeType,
+    });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: project.name, text: instagramCaption });
+        showToast("ok", "Pick Instagram, then paste your caption (already copied).");
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === "AbortError")) {
+          showToast("error", "Could not open the share sheet.");
+        }
+      }
+      return;
+    }
+    handleDownloadExport();
+    showToast(
+      "info",
+      "Video downloaded and caption copied. Open Instagram, tap +, and choose the video."
+    );
   };
 
   const openTool = (tool: StudioToolTab) => {
@@ -3253,6 +3295,29 @@ export function CapCutStudio({
                 {exportResult.warning && (
                   <p className="text-[10px] text-[#8a5d16]">{exportResult.warning}</p>
                 )}
+                <div className="space-y-1.5 rounded-xl border border-[#f5d0fe] bg-[#ffffff] p-2.5">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-[#a21caf]">
+                    Instagram caption
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={instagramCaption}
+                    onChange={(e) => setIgCaption(e.target.value)}
+                    className="w-full rounded-lg border border-[#e9d5ff] bg-[#fdf4ff] p-2 text-[11px] text-[#16233b] focus:border-[#c026d3] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handlePostToInstagram()}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#f59e0b] via-[#ec4899] to-[#8b5cf6] py-2.5 text-xs font-bold text-[#ffffff] shadow-sm hover:opacity-95"
+                  >
+                    Post to Instagram
+                  </button>
+                  <p className="text-[10px] leading-snug text-[#6b7a90]">
+                    Opens your phone&apos;s share sheet — choose Instagram (Reels or Story) and
+                    paste the caption. Posts to whichever Instagram account is signed in on this
+                    device.
+                  </p>
+                </div>
                 <div className="flex gap-2">
                   <button
                     type="button"
