@@ -151,6 +151,7 @@ const STUDIO_TUTORIAL_STEPS: TutorialStep[] = [
 const SAFE_ZONE_CYCLE: SafeZoneMode[] = ["off", "ig-reels", "ig-story", "tiktok", "ig-feed"];
 
 const MOBILE_SPLIT_STORAGE_KEY = "studio-mobile-preview-ratio";
+const MOBILE_PIN_TIMELINE_STORAGE_KEY = "studio-mobile-pin-timeline";
 const DEFAULT_MOBILE_PREVIEW_RATIO = 0.38;
 const MIN_MOBILE_PREVIEW_RATIO = 0.22;
 const MAX_MOBILE_PREVIEW_RATIO = 0.62;
@@ -478,6 +479,7 @@ export function CapCutStudio({
   const [useStockPreview, setUseStockPreview] = useState(true);
   const [hoveredEffectType, setHoveredEffectType] = useState<VideoEffectType | null>(null);
   const [mobilePreviewRatio, setMobilePreviewRatio] = useState(DEFAULT_MOBILE_PREVIEW_RATIO);
+  const [pinTimeline, setPinTimeline] = useState(false);
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const [savedBrandKit, setSavedBrandKit] = useState<{
     branding: StudioBranding;
@@ -678,9 +680,25 @@ export function CapCutStudio({
           Math.max(MIN_MOBILE_PREVIEW_RATIO, Math.min(MAX_MOBILE_PREVIEW_RATIO, saved))
         );
       }
+      const savedPin = localStorage.getItem(MOBILE_PIN_TIMELINE_STORAGE_KEY);
+      if (savedPin === "1" || savedPin === "true") {
+        setPinTimeline(true);
+      }
     } catch {
       // Ignore storage error
     }
+  }, []);
+
+  const handleTogglePinTimeline = useCallback(() => {
+    setPinTimeline((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(MOBILE_PIN_TIMELINE_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
   }, []);
 
   const clampMobilePreviewRatio = useCallback((rawRatio: number): number => {
@@ -4781,11 +4799,19 @@ export function CapCutStudio({
         /* ── MOBILE CAPCUT WORKSPACE (< lg): RESIZABLE PREVIEW + TIMELINE ──── */
         <div
           ref={mobileWorkspaceRef}
+          data-pinned-layout={pinTimeline ? "true" : "false"}
           className="flex flex-1 min-h-0 flex-col overflow-hidden"
         >
           <div
+            data-mobile-preview-pane="true"
             className="shrink-0 overflow-hidden bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.25),transparent_50%),radial-gradient(circle_at_85%_22%,rgba(244,114,182,0.20),transparent_50%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.20),transparent_55%)]"
-            style={{ height: `${(mobilePreviewRatio * 100).toFixed(2)}%` }}
+            style={{
+              height: `${(
+                (pinTimeline && mobileSheet !== "timeline"
+                  ? Math.min(mobilePreviewRatio, 0.42)
+                  : mobilePreviewRatio) * 100
+              ).toFixed(2)}%`,
+            }}
           >
             <StudioCanvas
               ref={canvasHandleRef}
@@ -4878,6 +4904,37 @@ export function CapCutStudio({
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                data-pin-timeline-btn="true"
+                aria-pressed={pinTimeline}
+                aria-label={pinTimeline ? "Unpin timeline" : "Pin timeline above tools"}
+                title={
+                  pinTimeline
+                    ? "Timeline pinned — always visible while tools are open (tap to unpin)"
+                    : "Pin timeline so it stays visible while using tools"
+                }
+                onClick={handleTogglePinTimeline}
+                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[10px] font-semibold touch-manipulation transition ${
+                  pinTimeline
+                    ? "border-[#6366f1] bg-[#6366f1] text-[#ffffff] shadow-2xs"
+                    : "border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] hover:bg-[#e0e7ff]"
+                }`}
+              >
+                <svg
+                  className="h-3 w-3 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill={pinTimeline ? "currentColor" : "none"}
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 17v5" />
+                  <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1z" />
+                </svg>
+                <span>{pinTimeline ? "Pinned" : "Pin"}</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleCycleSafeZone}
                 className={`rounded-md border px-1.5 py-1 text-[10px] font-semibold touch-manipulation ${
                   safeZoneMode !== "off"
@@ -4922,9 +4979,9 @@ export function CapCutStudio({
             </div>
           </div>
 
-          {/* Lower Pane: Either Multi-Track Timeline OR Active Tool Panel */}
-          <div className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]">
-            {mobileSheet === "timeline" ? (
+          {/* Lower Pane: Pinned 3-part stack (Preview + Pinned Timeline + Scrollable Tools) OR standard sheet swap */}
+          {(() => {
+            const mobileTimelineEl = (
               <StudioTimeline
                 project={project}
                 currentTime={currentTime}
@@ -4946,22 +5003,39 @@ export function CapCutStudio({
                 onFillNextEmptySlot={handleFillNextEmptySlot}
                 onQuickBeatSnap={() => handleSnapToBeats()}
               />
-            ) : (
-              (() => {
-                const activeMeta = DOCK_TOOLS.find((t) => t.id === mobileSheet);
-                return (
-                  <div className="flex h-full flex-col">
-                    <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#f8f9fd] px-3">
-                      <button
-                        type="button"
-                        onClick={() => setMobileSheet("timeline")}
-                        className="text-xs font-semibold text-[#4f46e5]"
-                      >
-                        ← Timeline
-                      </button>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#16233b]">
+            );
+
+            if (mobileSheet === "timeline") {
+              return (
+                <div
+                  data-mobile-timeline-pane="true"
+                  className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]"
+                >
+                  {mobileTimelineEl}
+                </div>
+              );
+            }
+
+            const activeMeta = DOCK_TOOLS.find((t) => t.id === mobileSheet);
+
+            if (pinTimeline) {
+              return (
+                <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]">
+                  <div
+                    data-mobile-timeline-pane="true"
+                    data-pinned-timeline="true"
+                    className="h-[144px] shrink-0 overflow-hidden border-b border-[#dbe4f0]"
+                  >
+                    {mobileTimelineEl}
+                  </div>
+                  <div
+                    data-pinned-drawer="true"
+                    className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]"
+                  >
+                    <div className="flex h-8 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#f8f9fd] px-2.5">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#16233b]">
                         <span
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] ${
+                          className={`inline-flex h-4 w-4 items-center justify-center rounded text-[9px] ${
                             activeMeta?.headerBadgeCls ?? "bg-[#ede9fe] text-[#6d28d9]"
                           }`}
                         >
@@ -4972,21 +5046,59 @@ export function CapCutStudio({
                       <button
                         type="button"
                         onClick={() => setMobileSheet("timeline")}
-                        className={`rounded-md px-2.5 py-0.5 text-[11px] font-semibold ${
-                          activeMeta?.activeCls ?? "bg-[#6366f1] text-[#ffffff]"
-                        }`}
+                        aria-label="Close tool drawer"
+                        title="Close tool drawer"
+                        className="rounded-md border border-[#d8e2f0] bg-[#ffffff] px-2 py-0.5 text-[10px] font-semibold text-[#475569] hover:bg-[#f1f5f9]"
                       >
-                        Done
+                        ✕ Close
                       </button>
                     </div>
-                    <div className="flex-1 overflow-y-auto bg-[#ffffff]">
+                    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#ffffff]">
                       {renderToolDrawer(mobileSheet)}
                     </div>
                   </div>
-                );
-              })()
-            )}
-          </div>
+                </div>
+              );
+            }
+
+            return (
+              <div className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]">
+                <div className="flex h-full flex-col">
+                  <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#f8f9fd] px-3">
+                    <button
+                      type="button"
+                      onClick={() => setMobileSheet("timeline")}
+                      className="text-xs font-semibold text-[#4f46e5]"
+                    >
+                      ← Timeline
+                    </button>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#16233b]">
+                      <span
+                        className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] ${
+                          activeMeta?.headerBadgeCls ?? "bg-[#ede9fe] text-[#6d28d9]"
+                        }`}
+                      >
+                        {activeMeta?.icon ?? "✦"}
+                      </span>
+                      {activeMeta?.label ?? "Tool"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMobileSheet("timeline")}
+                      className={`rounded-md px-2.5 py-0.5 text-[11px] font-semibold ${
+                        activeMeta?.activeCls ?? "bg-[#6366f1] text-[#ffffff]"
+                      }`}
+                    >
+                      Done
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto bg-[#ffffff]">
+                    {renderToolDrawer(mobileSheet)}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Bottom CapCut Icon Dock */}
           <nav className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#e2e7f4] bg-[#f8f9fd] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
