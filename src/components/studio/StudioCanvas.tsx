@@ -25,6 +25,14 @@ import {
   SAFE_ZONE_GUIDES,
   type FocalPointResult,
 } from "@/lib/studio/smartReframe";
+import {
+  clampTransformScale,
+  computePinchTwistDelta,
+  computeTwoFingerMetrics,
+  snapAngleDeg,
+  type GesturePoint,
+  type TwoFingerMetrics,
+} from "@/lib/studio/gestures";
 import { computeTimeline, getPreviewDimensionsForAspect } from "@/lib/studio/templates";
 import type { SafeZoneMode, SelectionTarget, StudioProject } from "@/lib/studio/types";
 
@@ -45,6 +53,10 @@ interface StudioCanvasProps {
   onTimeChange: (sec: number) => void;
   onPlayingChange: (playing: boolean) => void;
   onMoveLayer?: (target: SelectionTarget, x: number, y: number) => void;
+  onTransformLayer?: (
+    target: SelectionTarget,
+    transform: { scale?: number; rotation?: number }
+  ) => void;
   onPickFocalPoint?: (clipId: string, focalX: number, focalY: number) => void;
   onCancelFocalPick?: () => void;
   onFillSlotClick?: (clipId: string) => void;
@@ -63,6 +75,7 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     onTimeChange,
     onPlayingChange,
     onMoveLayer,
+    onTransformLayer,
     onPickFocalPoint,
     onCancelFocalPick,
     onFillSlotClick,
@@ -102,6 +115,33 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
   const [retryNonce, setRetryNonce] = useState(0);
   const [snapGuides, setSnapGuides] = useState<{ cx: boolean; cy: boolean }>({ cx: false, cy: false });
   const [isDragOver, setIsDragOver] = useState(false);
+
+  // Preview-only view zoom/rotation when no clip/overlay is selected (never affects export)
+  const [viewTransform, setViewTransform] = useState<{ scale: number; rotation: number }>({
+    scale: 1,
+    rotation: 0,
+  });
+  const viewTransformRef = useRef(viewTransform);
+  viewTransformRef.current = viewTransform;
+
+  // Brief HUD readout while pinching/twisting on the canvas
+  const [gestureHud, setGestureHud] = useState<{
+    mode: "layer" | "view";
+    scale: number;
+    rotation: number;
+    snapped: boolean;
+  } | null>(null);
+  const gestureHudTimerRef = useRef<number | null>(null);
+  const activePointersRef = useRef<Map<number, GesturePoint>>(new Map());
+  const pinchSessionRef = useRef<{
+    mode: "layer" | "view";
+    target: SelectionTarget;
+    startMetrics: TwoFingerMetrics;
+    startScale: number;
+    startRotation: number;
+  } | null>(null);
+  const lastTapTimeRef = useRef<number>(0);
+  const stageWrapperRef = useRef<HTMLDivElement | null>(null);
 
   currentTimeRef.current = currentTime;
   isPlayingRef.current = isPlaying;
@@ -667,9 +707,204 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     selection.kind === "overlay" ||
     selection.kind === "brandCard";
 
+  const isTransformableSelection =
+    Boolean(onTransformLayer) &&
+    (selection.kind === "clip" ||
+      selection.kind === "overlay" ||
+      selection.kind === "text" ||
+      selection.kind === "sticker");
+
+  const getSelectedTransformValues = useCallback(
+    (sel: SelectionTarget): { scale: number; rotation: number } | null => {
+      const p = projectRef.current;
+      if (sel.kind === "clip") {
+        const clip = p.clips.find((c) => c.id === sel.id);
+        if (!clip || clip.isPlaceholder) return null;
+        return { scale: clip.scale ?? 1, rotation: clip.rotation ?? 0 };
+      }
+      if (sel.kind === "overlay") {
+        const ov = (p.overlays ?? []).find((o) => o.id === sel.id);
+        if (!ov) return null;
+        return { scale: ov.scale ?? 0.35, rotation: ov.rotation ?? 0 };
+      }
+      if (sel.kind === "sticker") {
+        const st = (p.stickers ?? []).find((s) => s.id === sel.id);
+        if (!st) return null;
+        return { scale: st.scale ?? 1, rotation: st.rotation ?? 0 };
+      }
+      if (sel.kind === "text") {
+        const tx = (p.textLayers ?? []).find((t) => t.id === sel.id);
+        if (!tx) return null;
+        return { scale: (tx.fontSize ?? 52) / 52, rotation: tx.rotation ?? 0 };
+      }
+      return null;
+    },
+    []
+  );
+
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const onTransformLayerRef = useRef(onTransformLayer);
+  onTransformLayerRef.current = onTransformLayer;
+
+  const flashGestureHud = useCallback(
+    (mode: "layer" | "view", scale: number, rotation: number, snapped: boolean) => {
+      setGestureHud({ mode, scale, rotation, snapped });
+      if (gestureHudTimerRef.current) window.clearTimeout(gestureHudTimerRef.current);
+      gestureHudTimerRef.current = window.setTimeout(() => {
+        setGestureHud(null);
+      }, 1100);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (gestureHudTimerRef.current) window.clearTimeout(gestureHudTimerRef.current);
+    };
+  }, []);
+
+  const selectedTransformValues = useMemo(() => {
+    if (selection.kind === "clip") {
+      const clip = project.clips.find((c) => c.id === selection.id);
+      if (!clip || clip.isPlaceholder) return null;
+      return { scale: clip.scale ?? 1, rotation: clip.rotation ?? 0, defaultScale: 1 };
+    }
+    if (selection.kind === "overlay") {
+      const ov = (project.overlays ?? []).find((o) => o.id === selection.id);
+      if (!ov) return null;
+      return { scale: ov.scale ?? 0.35, rotation: ov.rotation ?? 0, defaultScale: 0.35 };
+    }
+    if (selection.kind === "sticker") {
+      const st = (project.stickers ?? []).find((s) => s.id === selection.id);
+      if (!st) return null;
+      return { scale: st.scale ?? 1, rotation: st.rotation ?? 0, defaultScale: 1 };
+    }
+    if (selection.kind === "text") {
+      const tx = (project.textLayers ?? []).find((t) => t.id === selection.id);
+      if (!tx) return null;
+      return { scale: (tx.fontSize ?? 52) / 52, rotation: tx.rotation ?? 0, defaultScale: 1 };
+    }
+    return null;
+  }, [selection, project.clips, project.overlays, project.stickers, project.textLayers]);
+
+  const hasNonDefaultView =
+    Math.abs(viewTransform.scale - 1) > 0.01 || Math.abs(viewTransform.rotation) > 0.5;
+  const hasNonDefaultSelectedTransform = Boolean(
+    selectedTransformValues &&
+      (Math.abs(selectedTransformValues.scale - selectedTransformValues.defaultScale) > 0.02 ||
+        Math.abs(selectedTransformValues.rotation) > 0.5)
+  );
+
+  const handleResetTransform = useCallback(() => {
+    if (hasNonDefaultView) {
+      setViewTransform({ scale: 1, rotation: 0 });
+    }
+    if (isTransformableSelection && onTransformLayer && selectedTransformValues) {
+      onTransformLayer(selection, {
+        scale: selectedTransformValues.defaultScale,
+        rotation: 0,
+      });
+    }
+    setGestureHud(null);
+  }, [
+    hasNonDefaultView,
+    isTransformableSelection,
+    onTransformLayer,
+    selectedTransformValues,
+    selection,
+  ]);
+
+  // Desktop trackpad pinch (Ctrl/Meta + wheel) & Alt + wheel rotation on the preview stage
+  useEffect(() => {
+    const el = stageWrapperRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      const isZoom = e.ctrlKey || e.metaKey;
+      const isRotate = e.altKey && !isZoom;
+      if (!isZoom && !isRotate) return;
+      e.preventDefault();
+
+      const sel = selectionRef.current;
+      const selVals = onTransformLayerRef.current ? getSelectedTransformValues(sel) : null;
+
+      if (selVals && onTransformLayerRef.current) {
+        if (isZoom) {
+          const factor = Math.exp(-e.deltaY * 0.004);
+          const minS = sel.kind === "overlay" ? 0.12 : 0.25;
+          const maxS = sel.kind === "overlay" ? 1.5 : 4;
+          const nextScale = clampTransformScale(selVals.scale * factor, minS, maxS);
+          onTransformLayerRef.current(sel, { scale: nextScale });
+          flashGestureHud("layer", nextScale, selVals.rotation, false);
+        } else {
+          const rawAngle = selVals.rotation + (e.deltaY > 0 ? 3 : -3);
+          const { angle, snapped } = snapAngleDeg(rawAngle, 4);
+          onTransformLayerRef.current(sel, { rotation: angle });
+          flashGestureHud("layer", selVals.scale, angle, snapped);
+        }
+      } else {
+        const cur = viewTransformRef.current;
+        if (isZoom) {
+          const factor = Math.exp(-e.deltaY * 0.004);
+          const nextScale = clampTransformScale(cur.scale * factor, 0.5, 4);
+          const next = { ...cur, scale: nextScale };
+          viewTransformRef.current = next;
+          setViewTransform(next);
+          flashGestureHud("view", next.scale, next.rotation, false);
+        } else {
+          const rawAngle = cur.rotation + (e.deltaY > 0 ? 3 : -3);
+          const { angle, snapped } = snapAngleDeg(rawAngle, 4);
+          const next = { ...cur, rotation: angle };
+          viewTransformRef.current = next;
+          setViewTransform(next);
+          flashGestureHud("view", next.scale, next.rotation, snapped);
+        }
+      }
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, [flashGestureHud, getSelectedTransformValues]);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!canvasRef.current) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic / secondary touch capture errors on mobile browsers
+    }
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // Enter unified two-finger pinch-zoom + twist-rotate when 2 pointers are active
+    if (activePointersRef.current.size === 2) {
+      dragStateRef.current = null;
+      setSnapGuides({ cx: false, cy: false });
+      const pts = Array.from(activePointersRef.current.values());
+      const startMetrics = computeTwoFingerMetrics(pts[0], pts[1]);
+      const selVals = onTransformLayer ? getSelectedTransformValues(selection) : null;
+      if (selVals && onTransformLayer) {
+        pinchSessionRef.current = {
+          mode: "layer",
+          target: selection,
+          startMetrics,
+          startScale: selVals.scale,
+          startRotation: selVals.rotation,
+        };
+      } else {
+        pinchSessionRef.current = {
+          mode: "view",
+          target: { kind: "none" },
+          startMetrics,
+          startScale: viewTransformRef.current.scale,
+          startRotation: viewTransformRef.current.rotation,
+        };
+      }
+      return;
+    }
+
+    if (activePointersRef.current.size > 2) return;
+
     if (pickingFocalClipId && onPickFocalPoint) {
       const rect = canvasRef.current.getBoundingClientRect();
       const nx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
@@ -686,6 +921,40 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    // Active two-finger pinch + twist gesture
+    const pinch = pinchSessionRef.current;
+    if (pinch && activePointersRef.current.size >= 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const curMetrics = computeTwoFingerMetrics(pts[0], pts[1]);
+      const { scaleFactor, deltaAngleDeg } = computePinchTwistDelta(
+        pinch.startMetrics,
+        curMetrics
+      );
+      const { angle: snappedRot, snapped } = snapAngleDeg(
+        pinch.startRotation + deltaAngleDeg,
+        4
+      );
+
+      if (pinch.mode === "layer" && onTransformLayer) {
+        const minS = pinch.target.kind === "overlay" ? 0.12 : 0.25;
+        const maxS = pinch.target.kind === "overlay" ? 1.5 : 4;
+        const nextScale = clampTransformScale(pinch.startScale * scaleFactor, minS, maxS);
+        onTransformLayer(pinch.target, { scale: nextScale, rotation: snappedRot });
+        flashGestureHud("layer", nextScale, snappedRot, snapped);
+      } else {
+        const nextScale = clampTransformScale(pinch.startScale * scaleFactor, 0.5, 4);
+        const next = { scale: nextScale, rotation: snappedRot };
+        viewTransformRef.current = next;
+        setViewTransform(next);
+        flashGestureHud("view", nextScale, snappedRot, snapped);
+      }
+      return;
+    }
+
     const st = dragStateRef.current;
     if (!st?.active || !canvasRef.current) return;
 
@@ -715,14 +984,40 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const st = dragStateRef.current;
-    if (st && e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+    activePointersRef.current.delete(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore pointer capture release errors
     }
+
+    if (pinchSessionRef.current) {
+      if (activePointersRef.current.size < 2) {
+        pinchSessionRef.current = null;
+      }
+      dragStateRef.current = null;
+      return;
+    }
+
+    const st = dragStateRef.current;
     const wasTap = st && !st.moved;
     dragStateRef.current = null;
     setSnapGuides({ cx: false, cy: false });
     if (wasTap && !pickingFocalClipId) {
+      // Double-tap resets active view or clip/overlay scale & rotation when non-default
+      const now = Date.now();
+      if (
+        (hasNonDefaultView || hasNonDefaultSelectedTransform) &&
+        now - lastTapTimeRef.current < 300
+      ) {
+        lastTapTimeRef.current = 0;
+        handleResetTransform();
+        return;
+      }
+      lastTapTimeRef.current = now;
+
       // Unlock muted hardware video playback synchronously inside the user tap gesture (iOS Safari)
       if (!isPlaying) {
         unlockActiveVideos();
@@ -781,6 +1076,8 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
       }}
     >
       <div
+        ref={stageWrapperRef}
+        data-preview-stage="true"
         className={`relative flex items-center justify-center overflow-hidden rounded-2xl border-2 bg-[#0f172a] shadow-[0_18px_42px_rgba(99,102,241,0.18),0_4px_14px_rgba(236,72,153,0.10)] transition-colors ${
           isDragOver ? "border-[#ec4899] ring-4 ring-[#ec4899]/30" : "border-[#ffffff]"
         }`}
@@ -800,6 +1097,14 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+          style={
+            hasNonDefaultView
+              ? {
+                  transform: `scale(${viewTransform.scale}) rotate(${viewTransform.rotation}deg)`,
+                  transformOrigin: "center center",
+                }
+              : undefined
+          }
           className={`block h-full w-full touch-none ${
             pickingFocalClipId
               ? "cursor-crosshair"
@@ -808,6 +1113,48 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
                 : "cursor-pointer"
           }`}
         />
+
+        {/* Gesture HUD & Reset pill for pinch-zoom / twist-rotate */}
+        {(gestureHud || hasNonDefaultView || hasNonDefaultSelectedTransform) && (
+          <div
+            data-transform-hud="true"
+            className="absolute right-1.5 top-1.5 z-20 flex items-center gap-1 rounded-full bg-[#0f172a]/85 px-2 py-0.5 text-[10px] font-semibold text-[#ffffff] shadow-md backdrop-blur-sm"
+          >
+            {gestureHud ? (
+              <span>
+                {gestureHud.mode === "view" ? "View " : ""}
+                {Math.round(gestureHud.scale * 100)}% · {gestureHud.rotation}°
+                {gestureHud.snapped ? " ✦" : ""}
+              </span>
+            ) : hasNonDefaultView ? (
+              <span>
+                View {Math.round(viewTransform.scale * 100)}%
+                {viewTransform.rotation !== 0 ? ` · ${viewTransform.rotation}°` : ""}
+              </span>
+            ) : selectedTransformValues ? (
+              <span>
+                {Math.round(selectedTransformValues.scale * 100)}%
+                {selectedTransformValues.rotation !== 0
+                  ? ` · ${selectedTransformValues.rotation}°`
+                  : ""}
+              </span>
+            ) : null}
+            {(hasNonDefaultView || hasNonDefaultSelectedTransform) && (
+              <button
+                type="button"
+                data-transform-reset="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleResetTransform();
+                }}
+                title="Reset scale & rotation (or double-tap preview)"
+                className="ml-0.5 rounded-full bg-[#ffffff]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#ffffff] hover:bg-[#ffffff]/35 transition"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Preview-only Social Safe-Zone Guides (never rendered into exported video) */}
         {safeZoneSpec && (

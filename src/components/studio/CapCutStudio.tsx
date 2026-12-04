@@ -1561,6 +1561,72 @@ export function CapCutStudio({
     []
   );
 
+  const handleTransformLayerOnCanvas = useCallback(
+    (target: SelectionTarget, transform: { scale?: number; rotation?: number }) => {
+      hasUserEditedRef.current = true;
+      if (target.kind === "clip") {
+        setProject((prev) => ({
+          ...prev,
+          clips: prev.clips.map((c) =>
+            c.id === target.id
+              ? {
+                  ...c,
+                  ...(transform.scale !== undefined ? { scale: transform.scale } : {}),
+                  ...(transform.rotation !== undefined ? { rotation: transform.rotation } : {}),
+                }
+              : c
+          ),
+          updatedAt: Date.now(),
+        }));
+      } else if (target.kind === "overlay") {
+        setProject((prev) => ({
+          ...prev,
+          overlays: (prev.overlays ?? []).map((o) =>
+            o.id === target.id
+              ? {
+                  ...o,
+                  ...(transform.scale !== undefined ? { scale: transform.scale } : {}),
+                  ...(transform.rotation !== undefined ? { rotation: transform.rotation } : {}),
+                }
+              : o
+          ),
+          updatedAt: Date.now(),
+        }));
+      } else if (target.kind === "sticker") {
+        setProject((prev) => ({
+          ...prev,
+          stickers: (prev.stickers ?? []).map((s) =>
+            s.id === target.id
+              ? {
+                  ...s,
+                  ...(transform.scale !== undefined ? { scale: transform.scale } : {}),
+                  ...(transform.rotation !== undefined ? { rotation: transform.rotation } : {}),
+                }
+              : s
+          ),
+          updatedAt: Date.now(),
+        }));
+      } else if (target.kind === "text") {
+        setProject((prev) => ({
+          ...prev,
+          textLayers: (prev.textLayers ?? []).map((t) =>
+            t.id === target.id
+              ? {
+                  ...t,
+                  ...(transform.scale !== undefined
+                    ? { fontSize: Math.round(Math.max(16, Math.min(180, transform.scale * 52))) }
+                    : {}),
+                  ...(transform.rotation !== undefined ? { rotation: transform.rotation } : {}),
+                }
+              : t
+          ),
+          updatedAt: Date.now(),
+        }));
+      }
+    },
+    []
+  );
+
   // ── SMART STUDIO TOOLS: AUTO-EDIT, BEAT-SYNC, SMART REFRAME, SAFE ZONES ─────
   const handleRunAutoEdit = async (files?: FileList | null) => {
     let sourceClips: StudioClip[] = [];
@@ -4571,6 +4637,7 @@ export function CapCutStudio({
                   onTimeChange={setCurrentTime}
                   onPlayingChange={setIsPlaying}
                   onMoveLayer={handleMoveLayerOnCanvas}
+                  onTransformLayer={handleTransformLayerOnCanvas}
                   onPickFocalPoint={handlePickFocalPoint}
                   onCancelFocalPick={() => setPickingFocalClipId(null)}
                   onFillSlotClick={handleFillSlotClick}
@@ -4732,6 +4799,7 @@ export function CapCutStudio({
               onTimeChange={setCurrentTime}
               onPlayingChange={setIsPlaying}
               onMoveLayer={handleMoveLayerOnCanvas}
+              onTransformLayer={handleTransformLayerOnCanvas}
               onPickFocalPoint={handlePickFocalPoint}
               onCancelFocalPick={() => setPickingFocalClipId(null)}
               onFillSlotClick={handleFillSlotClick}

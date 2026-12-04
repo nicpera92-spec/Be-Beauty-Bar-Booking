@@ -193,6 +193,7 @@ html[data-studio-theme="dark"] .studio-bright-theme .hover\:text-\[\#1e3a5f\]:ho
 html[data-studio-theme="dark"] .studio-bright-theme .bg-\[\#e9eef6\] { background-color: #282f3b; }
 html[data-studio-theme="dark"] .studio-bright-theme .border-\[\#ec4899\] { border-color: #c5759d; }
 html[data-studio-theme="dark"] .studio-bright-theme .border-\[\#ffffff\] { border-color: #1a2236; }
+html[data-studio-theme="dark"] .studio-bright-theme .hover\:bg-\[\#ffffff\]\/35:hover { background-color: rgb(26 34 54 / 0.35); }
 html[data-studio-theme="dark"] .studio-bright-theme .border-\[\#fbcfe8\] { border-color: #752f57; }
 html[data-studio-theme="dark"] .studio-bright-theme .bg-\[\#ffffff\]\/95 { background-color: rgb(26 34 54 / 0.95); }
 html[data-studio-theme="dark"] .studio-bright-theme .text-\[\#9d174d\] { color: #f19cbe; }

@@ -34,6 +34,16 @@ import {
   toggleVideoEffectOnRange,
 } from "./effectStack";
 import {
+  TIMELINE_MAX_ZOOM,
+  TIMELINE_MIN_ZOOM,
+  clampTransformScale,
+  computeAnchoredTimelineZoom,
+  computePinchTwistDelta,
+  computeTwoFingerMetrics,
+  normalizeAngleDeg,
+  snapAngleDeg,
+} from "./gestures";
+import {
   detectBeatGridFromChannelData,
   getTimelineBeatTimes,
   snapClipsToBeats,
@@ -623,6 +633,63 @@ assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher 
   assert.equal(toggleColorGrade("natural", "rose-film"), "rose-film");
   assert.equal(toggleColorGrade("rose-film", "rose-film"), "natural");
   assert.equal(toggleColorGrade("rose-film", "warm-champagne"), "warm-champagne");
+}
+
+// 26. Two-finger pinch zoom & twist rotate gesture math
+{
+  // Angle normalization & wraparound
+  assert.equal(normalizeAngleDeg(0), 0);
+  assert.equal(normalizeAngleDeg(360), 0);
+  assert.equal(normalizeAngleDeg(270), -90);
+  assert.equal(normalizeAngleDeg(-270), 90);
+  assert.equal(normalizeAngleDeg(180), 180);
+
+  // Cardinal snapping within ±4°
+  assert.deepEqual(snapAngleDeg(3, 4), { angle: 0, snapped: true });
+  assert.deepEqual(snapAngleDeg(88, 4), { angle: 90, snapped: true });
+  assert.deepEqual(snapAngleDeg(-93, 4), { angle: -90, snapped: true });
+  assert.deepEqual(snapAngleDeg(178, 4), { angle: 180, snapped: true });
+  assert.deepEqual(snapAngleDeg(45, 4), { angle: 45, snapped: false });
+
+  // Pinch + twist across ±180° boundary
+  const startM = computeTwoFingerMetrics({ x: 100, y: 100 }, { x: 200, y: 100 }); // dist=100, angle=0
+  const rot90M = computeTwoFingerMetrics({ x: 150, y: 0 }, { x: 150, y: 200 }); // dist=200, angle=90
+  const delta = computePinchTwistDelta(startM, rot90M);
+  assert.ok(Math.abs(delta.scaleFactor - 2) < 0.01);
+  assert.ok(Math.abs(delta.deltaAngleDeg - 90) < 0.01);
+
+  // Scale clamping
+  assert.equal(clampTransformScale(10, 0.25, 4), 4);
+  assert.equal(clampTransformScale(0.05, 0.25, 4), 0.25);
+
+  // Anchored timeline zoom keeps timestamp under fingers fixed
+  const oldZoom = 56;
+  const scrollLeft = 100;
+  const anchorViewportX = 200;
+  const leftGutter = 62;
+  const oldTimeAtAnchor = (scrollLeft + anchorViewportX - leftGutter) / oldZoom;
+  const zoomed = computeAnchoredTimelineZoom({
+    oldZoom,
+    targetZoom: 112,
+    scrollLeft,
+    anchorViewportX,
+    leftGutter,
+  });
+  assert.equal(zoomed.zoom, 112);
+  const newTimeAtAnchor = (zoomed.scrollLeft + anchorViewportX - leftGutter) / zoomed.zoom;
+  assert.ok(
+    Math.abs(newTimeAtAnchor - oldTimeAtAnchor) < 0.01,
+    `Anchor time drifted: ${oldTimeAtAnchor} -> ${newTimeAtAnchor}`
+  );
+  // Clamps to TIMELINE_MIN_ZOOM / TIMELINE_MAX_ZOOM
+  assert.equal(
+    computeAnchoredTimelineZoom({ oldZoom, targetZoom: 5, scrollLeft: 0, anchorViewportX: 100, leftGutter }).zoom,
+    TIMELINE_MIN_ZOOM
+  );
+  assert.equal(
+    computeAnchoredTimelineZoom({ oldZoom, targetZoom: 999, scrollLeft: 0, anchorViewportX: 100, leftGutter }).zoom,
+    TIMELINE_MAX_ZOOM
+  );
 }
 
 console.log("All Content Studio + CapCut engine unit tests passed!");

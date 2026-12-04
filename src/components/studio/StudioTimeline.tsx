@@ -1,8 +1,14 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getTimelineBeatTimes } from "@/lib/studio/beatSync";
 import { getEffectsForRange, hasClipColorFilter } from "@/lib/studio/effectStack";
+import {
+  TIMELINE_MAX_ZOOM,
+  TIMELINE_MIN_ZOOM,
+  computeAnchoredTimelineZoom,
+  computeTwoFingerMetrics,
+} from "@/lib/studio/gestures";
 import { computeTimeline } from "@/lib/studio/templates";
 import type { SelectionTarget, StudioProject } from "@/lib/studio/types";
 
@@ -49,6 +55,125 @@ export function StudioTimeline({
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
   const scrubbingRef = useRef(false);
   const [dragOverClipId, setDragOverClipId] = useState<string | null>(null);
+  const [pinchZoomHud, setPinchZoomHud] = useState<number | null>(null);
+  const zoomRef = useRef(zoomPxPerSec);
+  zoomRef.current = zoomPxPerSec;
+  const onZoomChangeRef = useRef(onZoomChange);
+  onZoomChangeRef.current = onZoomChange;
+  const pendingScrollLeftRef = useRef<number | null>(null);
+  const pinchHudTimerRef = useRef<number | null>(null);
+
+  // Apply anchored scrollLeft immediately after zoomPxPerSec commits so the pinched timestamp stays locked
+  useLayoutEffect(() => {
+    if (pendingScrollLeftRef.current !== null && scrollRef.current) {
+      scrollRef.current.scrollLeft = pendingScrollLeftRef.current;
+      pendingScrollLeftRef.current = null;
+    }
+  }, [zoomPxPerSec]);
+
+  // Two-finger touch pinch zoom & desktop trackpad Ctrl+Wheel zoom on the timeline scroll area
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    let pinchStart: {
+      distance: number;
+      startZoom: number;
+      startScrollLeft: number;
+      anchorViewportX: number;
+    } | null = null;
+
+    const showZoomHud = (nextZoom: number) => {
+      setPinchZoomHud(Math.round((nextZoom / 56) * 100));
+      if (pinchHudTimerRef.current) window.clearTimeout(pinchHudTimerRef.current);
+      pinchHudTimerRef.current = window.setTimeout(() => {
+        setPinchZoomHud(null);
+      }, 900);
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        scrubbingRef.current = false;
+        const rect = el.getBoundingClientRect();
+        const m = computeTwoFingerMetrics(
+          { x: e.touches[0].clientX, y: e.touches[0].clientY },
+          { x: e.touches[1].clientX, y: e.touches[1].clientY }
+        );
+        pinchStart = {
+          distance: m.distance,
+          startZoom: zoomRef.current,
+          startScrollLeft: el.scrollLeft,
+          anchorViewportX: m.midX - rect.left,
+        };
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !pinchStart) return;
+      e.preventDefault();
+      const m = computeTwoFingerMetrics(
+        { x: e.touches[0].clientX, y: e.touches[0].clientY },
+        { x: e.touches[1].clientX, y: e.touches[1].clientY }
+      );
+      const scaleFactor = m.distance / Math.max(1, pinchStart.distance);
+      const res = computeAnchoredTimelineZoom({
+        oldZoom: pinchStart.startZoom,
+        targetZoom: pinchStart.startZoom * scaleFactor,
+        scrollLeft: pinchStart.startScrollLeft,
+        anchorViewportX: pinchStart.anchorViewportX,
+        leftGutter: LEFT_GUTTER,
+      });
+      if (res.zoom !== zoomRef.current) {
+        pendingScrollLeftRef.current = res.scrollLeft;
+        zoomRef.current = res.zoom;
+        onZoomChangeRef.current(res.zoom);
+      } else {
+        el.scrollLeft = res.scrollLeft;
+      }
+      showZoomHud(res.zoom);
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStart = null;
+      }
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const factor = Math.exp(-e.deltaY * 0.0045);
+      const res = computeAnchoredTimelineZoom({
+        oldZoom: zoomRef.current,
+        targetZoom: zoomRef.current * factor,
+        scrollLeft: el.scrollLeft,
+        anchorViewportX: e.clientX - rect.left,
+        leftGutter: LEFT_GUTTER,
+      });
+      if (res.zoom !== zoomRef.current) {
+        pendingScrollLeftRef.current = res.scrollLeft;
+        zoomRef.current = res.zoom;
+        onZoomChangeRef.current(res.zoom);
+      }
+      showZoomHud(res.zoom);
+    };
+
+    el.addEventListener("touchstart", handleTouchStart, { passive: true });
+    el.addEventListener("touchmove", handleTouchMove, { passive: false });
+    el.addEventListener("touchend", handleTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    el.addEventListener("wheel", handleWheel, { passive: false });
+
+    return () => {
+      el.removeEventListener("touchstart", handleTouchStart);
+      el.removeEventListener("touchmove", handleTouchMove);
+      el.removeEventListener("touchend", handleTouchEnd);
+      el.removeEventListener("touchcancel", handleTouchEnd);
+      el.removeEventListener("wheel", handleWheel);
+      if (pinchHudTimerRef.current) window.clearTimeout(pinchHudTimerRef.current);
+    };
+  }, []);
 
   const emptySlotCount = project.clips.filter((c) => c.isPlaceholder).length;
   const filledClipCount = project.clips.length - emptySlotCount;
@@ -141,19 +266,22 @@ export function StudioTimeline({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onZoomChange(Math.max(24, zoomPxPerSec - 12))}
+            onClick={() => onZoomChange(Math.max(TIMELINE_MIN_ZOOM, zoomPxPerSec - 12))}
             className="flex h-6 w-6 items-center justify-center rounded border border-[#d8e2f0] bg-[#f7faff] text-[#1e3a5f] hover:bg-[#eaf1fb]"
             title="Zoom out timeline"
             aria-label="Zoom out timeline"
           >
             −
           </button>
-          <span className="w-9 text-center text-[10px] font-medium text-[#526580]">
+          <span
+            data-timeline-zoom-pct="true"
+            className="w-9 text-center text-[10px] font-medium text-[#526580]"
+          >
             {Math.round((zoomPxPerSec / 56) * 100)}%
           </span>
           <button
             type="button"
-            onClick={() => onZoomChange(Math.min(130, zoomPxPerSec + 12))}
+            onClick={() => onZoomChange(Math.min(TIMELINE_MAX_ZOOM, zoomPxPerSec + 12))}
             className="flex h-6 w-6 items-center justify-center rounded border border-[#d8e2f0] bg-[#f7faff] text-[#1e3a5f] hover:bg-[#eaf1fb]"
             title="Zoom in timeline"
             aria-label="Zoom in timeline"
@@ -164,7 +292,19 @@ export function StudioTimeline({
       </div>
 
       {/* Scrollable Multi-Track Body */}
-      <div ref={scrollRef} className="relative flex-1 overflow-auto bg-[#f6f9fd]">
+      <div
+        ref={scrollRef}
+        data-timeline-scroll="true"
+        className="relative flex-1 overflow-auto bg-[#f6f9fd]"
+      >
+        {pinchZoomHud !== null && (
+          <div
+            data-timeline-pinch-hud="true"
+            className="pointer-events-none sticky left-1/2 top-7 z-40 -ml-10 inline-flex w-20 items-center justify-center rounded-full bg-[#0f172a]/85 px-2 py-0.5 text-[10px] font-bold text-[#ffffff] shadow-md backdrop-blur-sm"
+          >
+            Zoom {pinchZoomHud}%
+          </div>
+        )}
         <div className="relative min-h-full" style={{ width: LEFT_GUTTER + trackWidth + 80 }}>
           {/* Ruler Row */}
           <div className="sticky top-0 z-20 flex h-6 border-b border-[#d8e2f0] bg-[#eef3fa]">
