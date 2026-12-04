@@ -7,9 +7,12 @@ import type {
   SpeedCurveId,
   StudioBranding,
   StudioClip,
+  StudioEffectLayer,
   StudioProject,
   StudioTemplateMeta,
+  StudioTextLayer,
   TemplateId,
+  TemplateSlotSpec,
   TimelineSegment,
 } from "./types";
 
@@ -25,7 +28,7 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
     tagline: "Obsidian & champagne gold framing with slow cinematic push-ins.",
     badge: "Signature",
     isBeforeAfter: false,
-    recommendedClips: "1–6 photos or clips",
+    recommendedClips: "4 slots · 13.4s",
     previewGradient: ["#07090f", "#141d2e", "#d4b483"],
     defaults: {
       transition: "crossfade",
@@ -39,6 +42,90 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
       showShimmer: true,
       showOutroCard: true,
     },
+    slots: [
+      {
+        label: "Opening Hook",
+        hint: "Portrait or studio intro",
+        durationSec: 2.6,
+        transitionIn: "none",
+        motion: "zoom-in",
+        animIn: "fade-in",
+      },
+      {
+        label: "Detail Close-Up",
+        hint: "Close-up of the work",
+        durationSec: 2.4,
+        transitionIn: "crossfade",
+        transitionDurationSec: 0.55,
+        motion: "pan-right",
+      },
+      {
+        label: "Process / Motion",
+        hint: "Short video or angle",
+        durationSec: 2.8,
+        transitionIn: "dip-gold",
+        transitionDurationSec: 0.5,
+        motion: "zoom-out",
+      },
+      {
+        label: "Hero Finish",
+        hint: "Final reveal shot",
+        durationSec: 3.2,
+        transitionIn: "zoom-dissolve",
+        transitionDurationSec: 0.6,
+        motion: "zoom-in",
+      },
+    ],
+    presetText: {
+      eyebrow: "BE BEAUTY BAR",
+      headline: "Effortless Luxury",
+      subheadline: "Bespoke beauty crafted to perfection",
+      ctaText: "Book online at bbbar.co.uk",
+    },
+    presetTextLayers: [
+      {
+        text: "EFFORTLESS LUXURY",
+        startSec: 0.2,
+        durationSec: 2.3,
+        x: 0.5,
+        y: 0.78,
+        fontFamily: "editorial",
+        fontSize: 64,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 4,
+        color: "#f8f6f1",
+        bgColor: "#080b12",
+        bgOpacity: 0.45,
+        animation: "fade",
+      },
+      {
+        text: "CRAFTED TO PERFECTION",
+        startSec: 7.9,
+        durationSec: 2.9,
+        x: 0.5,
+        y: 0.8,
+        fontFamily: "editorial",
+        fontSize: 54,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 3,
+        color: "#d4b483",
+        bgColor: "#080b12",
+        bgOpacity: 0.5,
+        animation: "slide-up",
+      },
+    ],
+    presetEffects: [
+      {
+        type: "shimmer",
+        name: "Gold Shimmer",
+        startSec: 7.6,
+        durationSec: 3.4,
+        intensity: 0.55,
+        speed: 1,
+      },
+    ],
   },
   {
     id: "before-after-reveal",
@@ -46,10 +133,10 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
     tagline: "Glowing gold wipe reveals the finished transformation seamlessly.",
     badge: "Before & After",
     isBeforeAfter: true,
-    recommendedClips: "2+ photos or clips",
+    recommendedClips: "3 slots · 11.2s",
     previewGradient: ["#0b0e16", "#232a3b", "#e3c593"],
     defaults: {
-      transition: "dip-gold",
+      transition: "wipe-left",
       motionIntensity: "subtle",
       colorGrade: "warm-champagne",
       accentColor: "#e2c391",
@@ -60,17 +147,104 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
       showShimmer: true,
       showOutroCard: true,
     },
+    slots: [
+      {
+        label: "Before",
+        hint: "Before photo or clip",
+        durationSec: 2.6,
+        transitionIn: "none",
+        motion: "zoom-in",
+        caption: "BEFORE",
+      },
+      {
+        label: "After Reveal",
+        hint: "Finished transformation",
+        durationSec: 3.4,
+        transitionIn: "wipe-left",
+        transitionDurationSec: 0.75,
+        motion: "zoom-out",
+        caption: "AFTER",
+      },
+      {
+        label: "Close-Up Glow",
+        hint: "Detail shot of result",
+        durationSec: 2.8,
+        transitionIn: "dip-gold",
+        transitionDurationSec: 0.55,
+        motion: "pan-right",
+      },
+    ],
+    presetText: {
+      eyebrow: "TRANSFORMATION",
+      headline: "The Reveal",
+      subheadline: "Before & after magic",
+      beforeLabel: "BEFORE",
+      afterLabel: "AFTER",
+    },
+    presetTextLayers: [
+      {
+        text: "THE TRANSFORMATION",
+        startSec: 0.2,
+        durationSec: 2.2,
+        x: 0.5,
+        y: 0.8,
+        fontFamily: "editorial",
+        fontSize: 58,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 3,
+        color: "#ffffff",
+        bgColor: "#0a0c12",
+        bgOpacity: 0.5,
+        animation: "fade",
+      },
+      {
+        text: "GLOW UP COMPLETE",
+        startSec: 2.9,
+        durationSec: 2.8,
+        x: 0.5,
+        y: 0.8,
+        fontFamily: "editorial",
+        fontSize: 60,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 3,
+        color: "#e2c391",
+        glowColor: "#e2c391",
+        bgColor: "#0a0c12",
+        bgOpacity: 0.45,
+        animation: "pop",
+      },
+    ],
+    presetEffects: [
+      {
+        type: "light-leak",
+        name: "Warm Light Leak",
+        startSec: 2.4,
+        durationSec: 1.8,
+        intensity: 0.6,
+        speed: 1,
+      },
+      {
+        type: "shimmer",
+        name: "Gold Shimmer",
+        startSec: 5.8,
+        durationSec: 3.0,
+        intensity: 0.5,
+        speed: 1,
+      },
+    ],
   },
   {
     id: "before-after-split",
     name: "Before & After Split",
-    tagline: "Dual-frame luxury comparison with crisp Before & After labels.",
+    tagline: "Crisp luxury comparison with bold Before & After labels.",
     badge: "Before & After",
     isBeforeAfter: true,
-    recommendedClips: "2+ photos or clips",
+    recommendedClips: "3 slots · 11.0s",
     previewGradient: ["#0e1118", "#1e293b", "#cbd5e1"],
     defaults: {
-      transition: "crossfade",
+      transition: "slide-left",
       motionIntensity: "subtle",
       colorGrade: "editorial-contrast",
       accentColor: "#d6dce5",
@@ -81,14 +255,92 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
       showShimmer: false,
       showOutroCard: true,
     },
+    slots: [
+      {
+        label: "Before",
+        hint: "Starting look",
+        durationSec: 2.5,
+        transitionIn: "none",
+        motion: "zoom-in",
+        caption: "BEFORE",
+      },
+      {
+        label: "The Result",
+        hint: "After photo or clip",
+        durationSec: 3.3,
+        transitionIn: "slide-left",
+        transitionDurationSec: 0.5,
+        motion: "zoom-out",
+        caption: "AFTER",
+      },
+      {
+        label: "Final Angle",
+        hint: "Second angle or smile",
+        durationSec: 2.8,
+        transitionIn: "crossfade",
+        transitionDurationSec: 0.5,
+        motion: "pan-left",
+      },
+    ],
+    presetText: {
+      eyebrow: "BEFORE & AFTER",
+      headline: "Fresh Result",
+      subheadline: "Precision beauty tailored to you",
+      beforeLabel: "BEFORE",
+      afterLabel: "AFTER",
+    },
+    presetTextLayers: [
+      {
+        text: "BEFORE & AFTER",
+        startSec: 0.2,
+        durationSec: 2.1,
+        x: 0.5,
+        y: 0.8,
+        fontFamily: "modern",
+        fontSize: 58,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 4,
+        color: "#f8fafc",
+        bgColor: "#090b10",
+        bgOpacity: 0.55,
+        animation: "slide-up",
+      },
+      {
+        text: "FRESH RESULT",
+        startSec: 2.8,
+        durationSec: 2.8,
+        x: 0.5,
+        y: 0.8,
+        fontFamily: "modern",
+        fontSize: 60,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 4,
+        color: "#ffffff",
+        bgColor: "#1e293b",
+        bgOpacity: 0.65,
+        animation: "pop",
+      },
+    ],
+    presetEffects: [
+      {
+        type: "dreamy-glow",
+        name: "Dreamy Bloom",
+        startSec: 2.5,
+        durationSec: 6.1,
+        intensity: 0.35,
+        speed: 1,
+      },
+    ],
   },
   {
     id: "service-spotlight",
     name: "Treatment & Price Card",
-    tagline: "Frosted luxury glass card showcasing service name, price & booking link.",
+    tagline: "Luxury spotlight showcasing your service, process & booking CTA.",
     badge: "Bookings",
     isBeforeAfter: false,
-    recommendedClips: "1–5 photos or clips",
+    recommendedClips: "3 slots · 11.2s",
     previewGradient: ["#0c1322", "#1e3a5f", "#c9d6ea"],
     defaults: {
       transition: "zoom-dissolve",
@@ -102,14 +354,89 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
       showShimmer: true,
       showOutroCard: true,
     },
+    slots: [
+      {
+        label: "Treatment Intro",
+        hint: "Client or studio shot",
+        durationSec: 2.6,
+        transitionIn: "none",
+        motion: "zoom-in",
+      },
+      {
+        label: "In Action",
+        hint: "Treatment in progress",
+        durationSec: 3.0,
+        transitionIn: "zoom-dissolve",
+        transitionDurationSec: 0.55,
+        motion: "pan-right",
+      },
+      {
+        label: "Finished Look",
+        hint: "Hero final result",
+        durationSec: 3.2,
+        transitionIn: "light-leak",
+        transitionDurationSec: 0.6,
+        motion: "zoom-out",
+      },
+    ],
+    presetText: {
+      eyebrow: "TREATMENT SPOTLIGHT",
+      headline: "Signature Service",
+      subheadline: "Book your appointment online",
+      ctaText: "Book online at bbbar.co.uk",
+    },
+    presetTextLayers: [
+      {
+        text: "SIGNATURE TREATMENT",
+        startSec: 0.2,
+        durationSec: 2.3,
+        x: 0.5,
+        y: 0.78,
+        fontFamily: "editorial",
+        fontSize: 58,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 3,
+        color: "#f8f9fb",
+        bgColor: "#09101d",
+        bgOpacity: 0.5,
+        animation: "fade",
+      },
+      {
+        text: "BOOK YOUR SPOT",
+        startSec: 5.8,
+        durationSec: 2.8,
+        x: 0.5,
+        y: 0.8,
+        fontFamily: "modern",
+        fontSize: 52,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 3,
+        color: "#09101d",
+        bgColor: "#d8c3a5",
+        bgOpacity: 0.92,
+        animation: "slide-up",
+      },
+    ],
+    presetEffects: [
+      {
+        type: "sparkle-stars",
+        name: "Sparkle Stars",
+        startSec: 5.6,
+        durationSec: 3.2,
+        intensity: 0.45,
+        speed: 1,
+      },
+    ],
   },
   {
     id: "champagne-montage",
     name: "Champagne Montage",
-    tagline: "Smooth rhythmic showcase with alternating pans & warm film finish.",
+    tagline: "Fast rhythmic 5-clip showcase with energetic cuts & warm film finish.",
     badge: "Multi-Clip",
     isBeforeAfter: false,
-    recommendedClips: "3–8 photos or clips",
+    recommendedClips: "5 slots · 11.9s",
     previewGradient: ["#1c1512", "#3a2a21", "#e5c8a0"],
     defaults: {
       transition: "wipe-left",
@@ -123,6 +450,97 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
       showShimmer: true,
       showOutroCard: true,
     },
+    slots: [
+      {
+        label: "Hook",
+        hint: "Fast attention opener",
+        durationSec: 1.8,
+        transitionIn: "none",
+        motion: "zoom-in",
+      },
+      {
+        label: "Prep",
+        hint: "Tools or prep clip",
+        durationSec: 1.8,
+        transitionIn: "wipe-left",
+        transitionDurationSec: 0.4,
+        motion: "pan-right",
+      },
+      {
+        label: "Action",
+        hint: "Mid-treatment clip",
+        durationSec: 1.9,
+        transitionIn: "whip-blur",
+        transitionDurationSec: 0.35,
+        motion: "zoom-out",
+      },
+      {
+        label: "Detail",
+        hint: "Close-up texture/shine",
+        durationSec: 1.8,
+        transitionIn: "slide-left",
+        transitionDurationSec: 0.4,
+        motion: "pan-left",
+      },
+      {
+        label: "Finale",
+        hint: "Best finished shot",
+        durationSec: 2.2,
+        transitionIn: "light-leak",
+        transitionDurationSec: 0.5,
+        motion: "zoom-in",
+      },
+    ],
+    presetText: {
+      eyebrow: "BEHIND THE SCENES",
+      headline: "Behind the Glow",
+      subheadline: "Every detail matters",
+      ctaText: "Book online at bbbar.co.uk",
+    },
+    presetTextLayers: [
+      {
+        text: "BEHIND THE GLOW",
+        startSec: 0.15,
+        durationSec: 1.6,
+        x: 0.5,
+        y: 0.78,
+        fontFamily: "classic",
+        fontSize: 60,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 3,
+        color: "#fffaf2",
+        bgColor: "#14100d",
+        bgOpacity: 0.5,
+        animation: "pop",
+      },
+      {
+        text: "TAP LINK TO BOOK",
+        startSec: 7.4,
+        durationSec: 2.0,
+        x: 0.5,
+        y: 0.8,
+        fontFamily: "modern",
+        fontSize: 48,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 3,
+        color: "#14100d",
+        bgColor: "#e5c8a0",
+        bgOpacity: 0.92,
+        animation: "slide-up",
+      },
+    ],
+    presetEffects: [
+      {
+        type: "light-leak",
+        name: "Warm Light Leak",
+        startSec: 7.1,
+        durationSec: 2.4,
+        intensity: 0.55,
+        speed: 1.1,
+      },
+    ],
   },
   {
     id: "rose-glow",
@@ -130,7 +548,7 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
     tagline: "Warm pearl & rose-gold editorial style with gentle luminous glow.",
     badge: "Soft Luxe",
     isBeforeAfter: false,
-    recommendedClips: "1–6 photos or clips",
+    recommendedClips: "4 slots · 13.2s",
     previewGradient: ["#2a1d21", "#5a3c43", "#f0cfd5"],
     defaults: {
       transition: "crossfade",
@@ -144,6 +562,90 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
       showShimmer: true,
       showOutroCard: true,
     },
+    slots: [
+      {
+        label: "Soft Intro",
+        hint: "Gentle studio or portrait",
+        durationSec: 2.6,
+        transitionIn: "none",
+        motion: "zoom-in",
+      },
+      {
+        label: "Glow Detail",
+        hint: "Close-up beauty detail",
+        durationSec: 2.6,
+        transitionIn: "crossfade",
+        transitionDurationSec: 0.6,
+        motion: "pan-left",
+      },
+      {
+        label: "Movement",
+        hint: "Slow clip or hair/lash turn",
+        durationSec: 2.6,
+        transitionIn: "light-leak",
+        transitionDurationSec: 0.6,
+        motion: "zoom-out",
+      },
+      {
+        label: "Final Portrait",
+        hint: "Luminous final look",
+        durationSec: 3.0,
+        transitionIn: "crossfade",
+        transitionDurationSec: 0.6,
+        motion: "zoom-in",
+      },
+    ],
+    presetText: {
+      eyebrow: "ROSE ATELIER",
+      headline: "Soft Luxe Glow",
+      subheadline: "Timeless beauty, effortlessly yours",
+      ctaText: "Book online at bbbar.co.uk",
+    },
+    presetTextLayers: [
+      {
+        text: "SOFT LUXE GLOW",
+        startSec: 0.2,
+        durationSec: 2.3,
+        x: 0.5,
+        y: 0.78,
+        fontFamily: "editorial",
+        fontSize: 60,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 3,
+        color: "#fff8f9",
+        bgColor: "#1b1316",
+        bgOpacity: 0.45,
+        animation: "fade",
+      },
+      {
+        text: "TIMELESS BEAUTY",
+        startSec: 7.9,
+        durationSec: 2.7,
+        x: 0.5,
+        y: 0.8,
+        fontFamily: "editorial",
+        fontSize: 58,
+        bold: true,
+        uppercase: true,
+        letterSpacing: 3,
+        color: "#f0cfd5",
+        glowColor: "#e8b4bc",
+        bgColor: "#1b1316",
+        bgOpacity: 0.4,
+        animation: "glow",
+      },
+    ],
+    presetEffects: [
+      {
+        type: "dreamy-glow",
+        name: "Dreamy Bloom",
+        startSec: 0,
+        durationSec: 10.8,
+        intensity: 0.42,
+        speed: 0.9,
+      },
+    ],
   },
 ];
 
@@ -254,6 +756,259 @@ export function applyTemplateToProject(
       showShimmer: tpl.defaults.showShimmer,
       showOutroCard: tpl.defaults.showOutroCard,
     },
+  };
+}
+
+export function getTemplateTotalDuration(tpl: StudioTemplateMeta): number {
+  const slotsDur = tpl.slots.reduce((sum, s) => sum + s.durationSec, 0);
+  const outro = tpl.defaults.showOutroCard ? OUTRO_DURATION_SEC : 0;
+  return Number((slotsDur + outro).toFixed(1));
+}
+
+export function createPlaceholderClip(
+  slot: TemplateSlotSpec,
+  index: number,
+  templateId: TemplateId
+): StudioClip {
+  return {
+    id: `slot-${templateId}-${index + 1}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    kind: "image",
+    name: slot.label,
+    mimeType: "",
+    blob: new Blob([]),
+    objectUrl: "",
+    width: 1080,
+    height: 1920,
+    sourceDuration: 0,
+    trimStart: 0,
+    motion: slot.motion ?? "auto",
+    caption: slot.caption,
+    durationSec: slot.durationSec,
+    speed: 1,
+    transitionIn: index === 0 ? "none" : slot.transitionIn,
+    transitionDurationSec: index === 0 ? 0 : slot.transitionDurationSec ?? 0.55,
+    animIn: slot.animIn,
+    isPlaceholder: true,
+    slotLabel: slot.label,
+    slotHint: slot.hint,
+  };
+}
+
+/**
+ * Places an incoming photo or video clip into an allocated template slot while keeping
+ * the slot's duration, transition, motion, and styling. Automatically fits/trims video clips.
+ */
+export function fillTemplateSlot(slot: StudioClip, incoming: StudioClip): StudioClip {
+  const slotDur = Math.max(0.4, slot.durationSec ?? 3);
+  let speed = 1;
+  if (incoming.kind === "video" && incoming.sourceDuration > 0 && incoming.sourceDuration < slotDur) {
+    speed = Math.max(0.5, Number((incoming.sourceDuration / slotDur).toFixed(2)));
+  }
+
+  return {
+    ...slot,
+    kind: incoming.kind,
+    name: incoming.name,
+    mimeType: incoming.mimeType,
+    blob: incoming.blob,
+    objectUrl: incoming.objectUrl,
+    width: incoming.width,
+    height: incoming.height,
+    sourceDuration: incoming.sourceDuration,
+    trimStart: 0,
+    durationSec: slotDur,
+    speed,
+    speedCurve: "normal",
+    reversed: false,
+    isPlaceholder: false,
+  };
+}
+
+/**
+ * Empties a filled template slot back into a tappable placeholder while keeping its timing and transition.
+ */
+export function clearTemplateSlot(slot: StudioClip): StudioClip {
+  return {
+    ...slot,
+    kind: "image",
+    name: slot.slotLabel || slot.name || "Empty Slot",
+    mimeType: "",
+    blob: new Blob([]),
+    objectUrl: "",
+    width: 1080,
+    height: 1920,
+    sourceDuration: 0,
+    trimStart: 0,
+    speed: 1,
+    speedCurve: "normal",
+    reversed: false,
+    isPlaceholder: true,
+  };
+}
+
+/**
+ * Builds a CapCut-style pre-timed template timeline with placeholder slots, transitions,
+ * preset text layers, and preset effects. Any existing real clips auto-fill the slots in order.
+ */
+export function applyTemplateTimeline(
+  project: StudioProject,
+  templateId: TemplateId
+): StudioProject {
+  const tpl = getTemplateMeta(templateId);
+  const existingReal = project.clips.filter((c) => !c.isPlaceholder);
+
+  const slottedClips: StudioClip[] = tpl.slots.map((slotSpec, idx) => {
+    const placeholder = createPlaceholderClip(slotSpec, idx, templateId);
+    const existing = existingReal[idx];
+    return existing ? fillTemplateSlot(placeholder, existing) : placeholder;
+  });
+
+  if (existingReal.length > tpl.slots.length) {
+    for (const extra of existingReal.slice(tpl.slots.length)) {
+      slottedClips.push({
+        ...extra,
+        durationSec:
+          extra.durationSec ??
+          (extra.kind === "video" && extra.sourceDuration > 0
+            ? Number(Math.min(5, Math.max(1.5, extra.sourceDuration)).toFixed(1))
+            : 3),
+        transitionIn: extra.transitionIn ?? tpl.defaults.transition,
+        transitionDurationSec: extra.transitionDurationSec ?? 0.5,
+      });
+    }
+  }
+
+  const userTextLayers = (project.textLayers ?? []).filter((l) => !l.templateGenerated);
+  const templateTextLayers: StudioTextLayer[] = tpl.presetTextLayers.map((spec, idx) => ({
+    id: `tpl-tx-${templateId}-${idx + 1}-${Date.now().toString(36)}`,
+    text: spec.text,
+    startSec: spec.startSec,
+    durationSec: spec.durationSec,
+    x: spec.x,
+    y: spec.y,
+    fontFamily: spec.fontFamily,
+    fontSize: spec.fontSize,
+    bold: spec.bold ?? true,
+    italic: spec.italic ?? false,
+    uppercase: spec.uppercase ?? true,
+    letterSpacing: spec.letterSpacing ?? 2,
+    align: "center",
+    color: spec.color,
+    strokeColor: spec.strokeColor ?? "#000000",
+    strokeWidth: spec.strokeWidth ?? 0,
+    bgColor: spec.bgColor ?? tpl.defaults.backgroundColor,
+    bgOpacity: spec.bgOpacity ?? 0,
+    shadow: true,
+    glowColor: spec.glowColor,
+    rotation: 0,
+    opacity: 1,
+    animation: spec.animation,
+    templateGenerated: true,
+  }));
+
+  const userEffects = (project.effects ?? []).filter((fx) => !fx.templateGenerated);
+  const templateEffects: StudioEffectLayer[] = tpl.presetEffects.map((spec, idx) => ({
+    id: `tpl-fx-${templateId}-${idx + 1}-${Date.now().toString(36)}`,
+    type: spec.type,
+    name: spec.name,
+    startSec: spec.startSec,
+    durationSec: spec.durationSec,
+    intensity: spec.intensity,
+    speed: spec.speed,
+    templateGenerated: true,
+  }));
+
+  return {
+    ...applyTemplateToProject(project, templateId),
+    useManualTimeline: true,
+    showTemplateText: false,
+    canvasBgColor: tpl.defaults.backgroundColor,
+    clips: slottedClips,
+    text: {
+      ...project.text,
+      ...tpl.presetText,
+      ctaText:
+        project.branding.bookingUrl && tpl.presetText.ctaText
+          ? `Book online at ${project.branding.bookingUrl}`
+          : tpl.presetText.ctaText ?? project.text.ctaText,
+    },
+    textLayers: [...templateTextLayers, ...userTextLayers],
+    effects: [...templateEffects, ...userEffects],
+  };
+}
+
+/**
+ * Inserts uploaded media into a targeted slot (and/or any remaining empty template slots in order),
+ * appending any extra files to the end of the timeline.
+ */
+export function applyClipsToProjectSlots(
+  project: StudioProject,
+  incomingClips: StudioClip[],
+  targetSlotId?: string
+): {
+  project: StudioProject;
+  selectedClipId: string | null;
+  filledCount: number;
+  appendedCount: number;
+} {
+  if (incomingClips.length === 0) {
+    return { project, selectedClipId: null, filledCount: 0, appendedCount: 0 };
+  }
+
+  const nextClips = [...project.clips];
+  const queue = [...incomingClips];
+  let selectedClipId: string | null = null;
+  let filledCount = 0;
+  let appendedCount = 0;
+
+  if (targetSlotId) {
+    const idx = nextClips.findIndex((c) => c.id === targetSlotId);
+    if (idx !== -1 && queue.length > 0) {
+      const next = queue.shift()!;
+      nextClips[idx] = fillTemplateSlot(nextClips[idx], next);
+      selectedClipId = nextClips[idx].id;
+      filledCount++;
+    }
+  }
+
+  // Fill remaining empty placeholder slots in timeline order
+  for (let i = 0; i < nextClips.length && queue.length > 0; i++) {
+    if (nextClips[i].isPlaceholder) {
+      const next = queue.shift()!;
+      nextClips[i] = fillTemplateSlot(nextClips[i], next);
+      if (!selectedClipId) selectedClipId = nextClips[i].id;
+      filledCount++;
+    }
+  }
+
+  // Append any remaining clips to the end of the timeline
+  for (const extra of queue) {
+    const prepared: StudioClip = project.useManualTimeline
+      ? {
+          ...extra,
+          durationSec:
+            extra.durationSec ??
+            (extra.kind === "video" && extra.sourceDuration > 0
+              ? Number(Math.min(6, Math.max(1.5, extra.sourceDuration)).toFixed(1))
+              : 3.0),
+          transitionIn: nextClips.length > 0 ? project.transition : "none",
+          transitionDurationSec: 0.5,
+        }
+      : extra;
+    nextClips.push(prepared);
+    if (!selectedClipId) selectedClipId = prepared.id;
+    appendedCount++;
+  }
+
+  return {
+    project: {
+      ...project,
+      clips: nextClips,
+      updatedAt: Date.now(),
+    },
+    selectedClipId,
+    filledCount,
+    appendedCount,
   };
 }
 
@@ -794,7 +1549,7 @@ export function createDefaultProject(opts?: {
     motionIntensity: meta.defaults.motionIntensity,
     colorGrade: meta.defaults.colorGrade,
     useManualTimeline: false,
-    showTemplateText: true,
+    showTemplateText: false,
     text: {
       eyebrow: "BE BEAUTY BAR",
       headline: "Effortless Luxury",
@@ -812,12 +1567,15 @@ export function createDefaultProject(opts?: {
       backgroundColor: meta.defaults.backgroundColor,
       textColor: meta.defaults.textColor,
       fontStyle: meta.defaults.fontStyle,
-      logoPosition: "top",
-      logoOpacity: 0.9,
+      logoPosition: "top-left",
+      logoOpacity: 0.94,
       logoScale: 1,
-      showFrameBorder: meta.defaults.showFrameBorder,
+      showFrameBorder: false,
       showShimmer: meta.defaults.showShimmer,
       showOutroCard: meta.defaults.showOutroCard,
+      brandCardPosition: "bottom",
+      brandCardX: 0.5,
+      brandCardY: 0.8,
       ...opts?.brandingOverride,
     },
   };

@@ -122,7 +122,9 @@ export async function buildMixedAudioBuffer(
   const hasExtraAudio = extraTracks.length > 0;
   const hasClipAudio =
     project.keepClipAudio &&
-    project.clips.some((clip) => clip.kind === "video" && !clip.muted && (clip.volume ?? 1) > 0.01);
+    project.clips.some(
+      (clip) => !clip.isPlaceholder && clip.kind === "video" && !clip.muted && (clip.volume ?? 1) > 0.01
+    );
 
   if (!hasMusic && !hasExtraAudio && !hasClipAudio) return null;
 
@@ -222,7 +224,7 @@ export async function buildMixedAudioBuffer(
     for (const seg of timeline.segments) {
       if (seg.kind !== "clip") continue;
       const clip = project.clips[seg.clipIndex];
-      if (!clip || clip.kind !== "video" || clip.muted) continue;
+      if (!clip || clip.isPlaceholder || clip.kind !== "video" || clip.muted) continue;
       const clipVol = Math.max(0, Math.min(2, (clip.volume ?? 1) * baseDuck));
       if (clipVol <= 0.01) continue;
       try {

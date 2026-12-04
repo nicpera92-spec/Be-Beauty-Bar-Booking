@@ -15,9 +15,11 @@ import {
   easeOutQuint,
 } from "./templates";
 import type {
+  BrandCardPosition,
   ColorGrade,
   ComputedTimeline,
   FontStyle,
+  LogoPosition,
   MotionIntensity,
   MotionStyle,
   StudioProject,
@@ -328,14 +330,15 @@ function drawRoundedRect(
 function drawSpacedText(
   ctx: CanvasRenderingContext2D,
   text: string,
-  centerX: number,
+  anchorX: number,
   y: number,
-  letterSpacing: number
+  letterSpacing: number,
+  align: "left" | "center" | "right" = "center"
 ) {
   if (!text) return;
   if (letterSpacing <= 0.1) {
-    ctx.textAlign = "center";
-    ctx.fillText(text, centerX, y);
+    ctx.textAlign = align;
+    ctx.fillText(text, anchorX, y);
     return;
   }
   const chars = Array.from(text);
@@ -344,7 +347,12 @@ function drawSpacedText(
     totalW += ctx.measureText(chars[i]).width;
     if (i < chars.length - 1) totalW += letterSpacing;
   }
-  let cursor = centerX - totalW / 2;
+  let cursor =
+    align === "left"
+      ? anchorX
+      : align === "right"
+        ? anchorX - totalW
+        : anchorX - totalW / 2;
   ctx.textAlign = "left";
   for (let i = 0; i < chars.length; i++) {
     ctx.fillText(chars[i], cursor, y);
@@ -422,6 +430,67 @@ function drawEditorialFrame(
   ctx.restore();
 }
 
+export function computeLogoRect(
+  pos: StudioProject["branding"]["logoPosition"],
+  logoW: number,
+  logoH: number,
+  w: number,
+  h: number,
+  scale = 1,
+  isOutro = false
+): { x: number; y: number; drawW: number; drawH: number } | null {
+  if (pos === "hidden" || logoW <= 0 || logoH <= 0) return null;
+  if (pos === "endcard" && !isOutro) return null;
+
+  const s = w / 1080;
+  const isCorner =
+    pos === "top-left" ||
+    pos === "top-right" ||
+    pos === "bottom-left" ||
+    pos === "bottom-right";
+
+  // Keep corner logos small and tidy (~136px on 1080w) so they never crowd faces or top bars.
+  const maxW = (isOutro ? 280 : pos === "watermark" ? 124 : isCorner ? 136 : 180) * s * scale;
+  const maxH = (isOutro ? 200 : pos === "watermark" ? 124 : isCorner ? 136 : 112) * s * scale;
+
+  const ratio = Math.min(maxW / logoW, maxH / logoH);
+  const drawW = logoW * ratio;
+  const drawH = logoH * ratio;
+
+  // Respect safe areas & editorial borders; clear social top/bottom UI chrome and captions.
+  const marginX = 60 * s;
+  const topSafeY = 96 * s;
+  const bottomSafeY = 128 * s;
+
+  let x = (w - drawW) / 2;
+  let y = topSafeY;
+
+  if (isOutro) {
+    x = (w - drawW) / 2;
+    y = h * 0.34 - drawH / 2;
+  } else if (pos === "bottom") {
+    x = (w - drawW) / 2;
+    y = h - drawH - bottomSafeY;
+  } else if (pos === "top-left") {
+    x = marginX;
+    y = topSafeY;
+  } else if (pos === "top-right") {
+    x = w - drawW - marginX;
+    y = topSafeY;
+  } else if (pos === "bottom-left") {
+    x = marginX;
+    y = h - drawH - bottomSafeY;
+  } else if (pos === "bottom-right") {
+    x = w - drawW - marginX;
+    y = h - drawH - bottomSafeY;
+  } else if (pos === "watermark") {
+    x = w - drawW - marginX;
+    y = topSafeY;
+  }
+
+  return { x, y, drawW, drawH };
+}
+
 function drawLogo(
   ctx: CanvasRenderingContext2D,
   logoImg: HTMLImageElement | null,
@@ -432,41 +501,58 @@ function drawLogo(
 ) {
   if (!logoImg || !logoImg.complete || logoImg.naturalWidth === 0) return;
   const pos = project.branding.logoPosition;
-  if (pos === "hidden") return;
-  if (pos === "endcard" && !isOutro) return;
+  const rect = computeLogoRect(
+    pos,
+    logoImg.naturalWidth,
+    logoImg.naturalHeight,
+    w,
+    h,
+    project.branding.logoScale || 1,
+    isOutro
+  );
+  if (!rect) return;
 
   const s = w / 1080;
-  const scale = project.branding.logoScale || 1;
-  const maxW = (isOutro ? 340 : pos === "watermark" ? 170 : 210) * s * scale;
-  const maxH = (isOutro ? 200 : pos === "watermark" ? 110 : 120) * s * scale;
-
-  const ratio = Math.min(maxW / logoImg.naturalWidth, maxH / logoImg.naturalHeight);
-  const drawW = logoImg.naturalWidth * ratio;
-  const drawH = logoImg.naturalHeight * ratio;
-
-  let x = (w - drawW) / 2;
-  let y = 96 * s;
-
-  if (isOutro) {
-    x = (w - drawW) / 2;
-    y = h * 0.34 - drawH / 2;
-  } else if (pos === "bottom") {
-    x = (w - drawW) / 2;
-    y = h - drawH - 96 * s;
-  } else if (pos === "watermark") {
-    x = w - drawW - 64 * s;
-    y = 76 * s;
-  }
-
-  ctx.save();
-  ctx.globalAlpha = isOutro
+  const alpha = isOutro
     ? 0.98
     : pos === "watermark"
       ? Math.min(0.65, project.branding.logoOpacity)
       : project.branding.logoOpacity;
-  ctx.shadowColor = "rgba(0,0,0,0.45)";
-  ctx.shadowBlur = 16 * s;
-  ctx.drawImage(logoImg, x, y, drawW, drawH);
+  const isOpaqueBadge = (project.logo?.mimeType ?? "image/jpeg") !== "image/png";
+  const radius = Math.min(rect.drawW, rect.drawH) * 0.22;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  if (isOpaqueBadge) {
+    // Soft elevation shadow behind the rounded badge silhouette
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.42)";
+    ctx.shadowBlur = 18 * s;
+    ctx.shadowOffsetY = 4 * s;
+    drawRoundedRect(ctx, rect.x, rect.y, rect.drawW, rect.drawH, radius);
+    ctx.fillStyle = "rgba(0,0,0,0.92)";
+    ctx.fill();
+    ctx.restore();
+
+    // Clipped rounded-square logo
+    ctx.save();
+    drawRoundedRect(ctx, rect.x, rect.y, rect.drawW, rect.drawH, radius);
+    ctx.clip();
+    ctx.drawImage(logoImg, rect.x, rect.y, rect.drawW, rect.drawH);
+    ctx.restore();
+
+    // Crisp subtle hairline border so dark-backed logos read cleanly on dark & light scenes
+    drawRoundedRect(ctx, rect.x, rect.y, rect.drawW, rect.drawH, radius);
+    ctx.strokeStyle = "rgba(255,255,255,0.24)";
+    ctx.lineWidth = Math.max(1.25, 2 * s);
+    ctx.stroke();
+  } else {
+    ctx.shadowColor = "rgba(0,0,0,0.45)";
+    ctx.shadowBlur = 16 * s;
+    ctx.drawImage(logoImg, rect.x, rect.y, rect.drawW, rect.drawH);
+  }
+
   ctx.restore();
 }
 
@@ -505,13 +591,108 @@ function drawLabelPill(
   ctx.restore();
 }
 
+export function computeBrandCardAnchor(
+  position: BrandCardPosition | undefined,
+  customX: number | undefined,
+  customY: number | undefined,
+  logoPos: LogoPosition,
+  hasLogo: boolean,
+  w: number,
+  h: number,
+  blockW: number,
+  blockH: number
+): {
+  anchorX: number;
+  topY: number;
+  align: "left" | "center" | "right";
+  scrimZone: "top" | "middle" | "bottom";
+} {
+  const pos: BrandCardPosition = position ?? "bottom";
+  const s = w / 1080;
+  const marginX = 72 * s;
+  const activeLogo = hasLogo && logoPos !== "hidden" && logoPos !== "endcard";
+
+  let topSafe = 112 * s;
+  let bottomSafe = 128 * s;
+
+  if (activeLogo) {
+    if (pos === "top" && (logoPos === "top" || logoPos === "top-left" || logoPos === "top-right")) {
+      topSafe = 248 * s;
+    } else if (pos === "top-left" && (logoPos === "top-left" || logoPos === "top")) {
+      topSafe = 236 * s;
+    } else if (
+      pos === "top-right" &&
+      (logoPos === "top-right" || logoPos === "top" || logoPos === "watermark")
+    ) {
+      topSafe = 236 * s;
+    } else if (
+      pos === "bottom" &&
+      (logoPos === "bottom" || logoPos === "bottom-left" || logoPos === "bottom-right")
+    ) {
+      bottomSafe = 246 * s;
+    } else if (pos === "bottom-left" && (logoPos === "bottom-left" || logoPos === "bottom")) {
+      bottomSafe = 246 * s;
+    } else if (pos === "bottom-right" && (logoPos === "bottom-right" || logoPos === "bottom")) {
+      bottomSafe = 246 * s;
+    }
+  }
+
+  let align: "left" | "center" | "right" = "center";
+  let anchorX = w / 2;
+  let topY = h - bottomSafe - blockH;
+  let scrimZone: "top" | "middle" | "bottom" = "bottom";
+
+  if (pos === "top") {
+    topY = topSafe;
+    scrimZone = "top";
+  } else if (pos === "middle") {
+    topY = (h - blockH) / 2;
+    scrimZone = "middle";
+  } else if (pos === "bottom") {
+    topY = h - bottomSafe - blockH;
+    scrimZone = "bottom";
+  } else if (pos === "top-left") {
+    align = "left";
+    anchorX = marginX;
+    topY = topSafe;
+    scrimZone = "top";
+  } else if (pos === "top-right") {
+    align = "right";
+    anchorX = w - marginX;
+    topY = topSafe;
+    scrimZone = "top";
+  } else if (pos === "bottom-left") {
+    align = "left";
+    anchorX = marginX;
+    topY = h - bottomSafe - blockH;
+    scrimZone = "bottom";
+  } else if (pos === "bottom-right") {
+    align = "right";
+    anchorX = w - marginX;
+    topY = h - bottomSafe - blockH;
+    scrimZone = "bottom";
+  } else if (pos === "custom") {
+    const nx = Math.max(0.08, Math.min(0.92, customX ?? 0.5));
+    const ny = Math.max(0.08, Math.min(0.92, customY ?? 0.8));
+    const halfW = Math.min(blockW / 2, w / 2 - 48 * s);
+    anchorX = Math.max(48 * s + halfW, Math.min(w - 48 * s - halfW, nx * w));
+    const rawTop = ny * h - blockH / 2;
+    topY = Math.max(88 * s, Math.min(h - 88 * s - blockH, rawTop));
+    scrimZone = ny < 0.34 ? "top" : ny > 0.66 ? "bottom" : "middle";
+  }
+
+  topY = Math.max(76 * s, Math.min(h - 76 * s - blockH, topY));
+  return { anchorX, topY, align, scrimZone };
+}
+
 function drawTypographyOverlay(
   ctx: CanvasRenderingContext2D,
   project: StudioProject,
   w: number,
   h: number,
   timeSec: number,
-  totalSec: number
+  totalSec: number,
+  hasLogo: boolean
 ) {
   const s = w / 1080;
   const fonts = getFonts(project.branding.fontStyle);
@@ -525,27 +706,71 @@ function drawTypographyOverlay(
 
   const enterP = easeOutQuint(Math.min(1, timeSec / 1.1));
   const lift = (1 - enterP) * 34 * s;
-
-  // Bottom readability gradient scrim
-  const scrim = ctx.createLinearGradient(0, h * 0.52, 0, h);
-  scrim.addColorStop(0, "rgba(0,0,0,0)");
-  scrim.addColorStop(0.55, rgba(backgroundColor, 0.56));
-  scrim.addColorStop(1, rgba(backgroundColor, 0.88));
-  ctx.fillStyle = scrim;
-  ctx.fillRect(0, h * 0.52, w, h * 0.48);
+  const cardPos: BrandCardPosition = project.branding.brandCardPosition ?? "bottom";
+  const isCornerPos =
+    cardPos === "top-left" ||
+    cardPos === "top-right" ||
+    cardPos === "bottom-left" ||
+    cardPos === "bottom-right";
 
   const isServiceCard = project.templateId === "service-spotlight";
   const isMontage = project.templateId === "champagne-montage";
 
-  ctx.save();
-  ctx.globalAlpha = enterP;
+  const drawScrim = (zone: "top" | "middle" | "bottom", centerY: number, bandH: number) => {
+    if (zone === "top") {
+      const scrim = ctx.createLinearGradient(0, 0, 0, h * 0.46);
+      scrim.addColorStop(0, rgba(backgroundColor, 0.86));
+      scrim.addColorStop(0.55, rgba(backgroundColor, 0.48));
+      scrim.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, w, h * 0.46);
+    } else if (zone === "middle") {
+      const top = Math.max(0, centerY - bandH * 0.85);
+      const bot = Math.min(h, centerY + bandH * 0.85);
+      const scrim = ctx.createLinearGradient(0, top, 0, bot);
+      scrim.addColorStop(0, "rgba(0,0,0,0)");
+      scrim.addColorStop(0.5, rgba(backgroundColor, 0.62));
+      scrim.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, top, w, bot - top);
+    } else {
+      const scrim = ctx.createLinearGradient(0, h * 0.52, 0, h);
+      scrim.addColorStop(0, "rgba(0,0,0,0)");
+      scrim.addColorStop(0.55, rgba(backgroundColor, 0.56));
+      scrim.addColorStop(1, rgba(backgroundColor, 0.88));
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, h * 0.52, w, h * 0.48);
+    }
+  };
 
   if (isServiceCard) {
-    // Luxury frosted glass card near lower third
-    const cardW = w - 128 * s;
-    const cardX = 64 * s;
+    const cardW = isCornerPos ? Math.min(w - 144 * s, w * 0.72) : w - 128 * s;
     const cardH = (priceBadge.trim() ? 450 : 370) * s;
-    const cardY = h - cardH - 135 * s + lift;
+    const placement = computeBrandCardAnchor(
+      cardPos,
+      project.branding.brandCardX,
+      project.branding.brandCardY,
+      project.branding.logoPosition,
+      hasLogo,
+      w,
+      h,
+      cardW,
+      cardH
+    );
+
+    const cardX =
+      placement.align === "left"
+        ? placement.anchorX
+        : placement.align === "right"
+          ? placement.anchorX - cardW
+          : placement.anchorX - cardW / 2;
+    const cardY = placement.topY + (placement.scrimZone === "top" ? -lift : lift);
+    const cardCenterX = cardX + cardW / 2;
+
+    drawScrim(placement.scrimZone, cardY + cardH / 2, cardH);
+
+    ctx.save();
+    ctx.globalAlpha = enterP;
 
     drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 32 * s);
     ctx.fillStyle = rgba(backgroundColor, 0.78);
@@ -559,30 +784,30 @@ function drawTypographyOverlay(
       ctx.font = `500 ${Math.round(25 * s)}px ${fonts.body}`;
       ctx.fillStyle = accentColor;
       ctx.textBaseline = "middle";
-      drawSpacedText(ctx, eyebrow.trim().toUpperCase(), w / 2, cy, 6 * s);
+      drawSpacedText(ctx, eyebrow.trim().toUpperCase(), cardCenterX, cy, 6 * s, "center");
       cy += 58 * s;
     }
 
     if (headline.trim()) {
-      ctx.font = `600 ${Math.round(68 * s)}px ${fonts.display}`;
+      ctx.font = `600 ${Math.round(64 * s)}px ${fonts.display}`;
       ctx.fillStyle = textColor;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       const lines = wrapText(ctx, headline, cardW - 76 * s, 2);
       for (const line of lines) {
-        ctx.fillText(line, w / 2, cy);
-        cy += 74 * s;
+        ctx.fillText(line, cardCenterX, cy);
+        cy += 70 * s;
       }
     }
 
     if (subheadline.trim()) {
-      ctx.font = `400 ${Math.round(31 * s)}px ${fonts.body}`;
+      ctx.font = `400 ${Math.round(30 * s)}px ${fonts.body}`;
       ctx.fillStyle = rgba(textColor, 0.82);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       const lines = wrapText(ctx, subheadline, cardW - 88 * s, 2);
       for (const line of lines) {
-        ctx.fillText(line, w / 2, cy);
+        ctx.fillText(line, cardCenterX, cy);
         cy += 42 * s;
       }
     }
@@ -593,13 +818,13 @@ function drawTypographyOverlay(
       const badgeText = priceBadge.trim();
       const bw = ctx.measureText(badgeText).width + 68 * s;
       const bh = 68 * s;
-      drawRoundedRect(ctx, (w - bw) / 2, cy - bh / 2, bw, bh, bh / 2);
+      drawRoundedRect(ctx, cardCenterX - bw / 2, cy - bh / 2, bw, bh, bh / 2);
       ctx.fillStyle = accentColor;
       ctx.fill();
       ctx.fillStyle = backgroundColor;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(badgeText, w / 2, cy + 2 * s);
+      ctx.fillText(badgeText, cardCenterX, cy + 2 * s);
       cy += 64 * s;
     }
 
@@ -608,21 +833,106 @@ function drawTypographyOverlay(
       ctx.font = `500 ${Math.round(24 * s)}px ${fonts.body}`;
       ctx.fillStyle = rgba(textColor, 0.72);
       ctx.textBaseline = "middle";
-      drawSpacedText(ctx, footerLine.toUpperCase(), w / 2, cardY + cardH - 42 * s, 3.5 * s);
+      drawSpacedText(
+        ctx,
+        footerLine.toUpperCase(),
+        cardCenterX,
+        cardY + cardH - 42 * s,
+        3.5 * s,
+        "center"
+      );
     }
   } else {
-    // Editorial typography layout
-    const baseBottom = h - (project.branding.logoPosition === "bottom" ? 240 : 150) * s + lift;
-    let cursorY = baseBottom;
-
-    // Footer CTA / handle
+    // Editorial typography layout — measure block height first so it can live at any position
+    const maxTextW = isCornerPos ? w * 0.68 : w - 144 * s;
+    const headlineSize = isCornerPos ? 64 : isMontage ? 78 : 88;
+    const subSize = isCornerPos ? 28 : 32;
     const footer = ctaText.trim() || handle.trim();
-    if (footer) {
+
+    ctx.font = `600 ${Math.round(headlineSize * s)}px ${fonts.display}`;
+    const headLines = headline.trim() ? wrapText(ctx, headline, maxTextW, 3) : [];
+    ctx.font = `400 ${Math.round(subSize * s)}px ${fonts.body}`;
+    const subLines = subheadline.trim() ? wrapText(ctx, subheadline, maxTextW, 2) : [];
+
+    let blockH = 0;
+    if (eyebrow.trim()) blockH += 44 * s;
+    if (headLines.length > 0) blockH += headLines.length * (headlineSize + 8) * s + 36 * s;
+    if (subLines.length > 0) blockH += subLines.length * (subSize + 12) * s + 14 * s;
+    if (priceBadge.trim()) blockH += 72 * s;
+    if (footer) blockH += 44 * s;
+    blockH = Math.max(80 * s, blockH);
+
+    const placement = computeBrandCardAnchor(
+      cardPos,
+      project.branding.brandCardX,
+      project.branding.brandCardY,
+      project.branding.logoPosition,
+      hasLogo,
+      w,
+      h,
+      maxTextW,
+      blockH
+    );
+
+    const yOffset = placement.scrimZone === "top" ? -lift : lift;
+    const startY = placement.topY + yOffset;
+
+    drawScrim(placement.scrimZone, startY + blockH / 2, blockH);
+
+    ctx.save();
+    ctx.globalAlpha = enterP;
+
+    let cursorY = startY;
+    const ax = placement.anchorX;
+    const align = placement.align;
+
+    // Eyebrow
+    if (eyebrow.trim()) {
       ctx.font = `500 ${Math.round(25 * s)}px ${fonts.body}`;
-      ctx.fillStyle = rgba(textColor, 0.82);
+      ctx.fillStyle = accentColor;
       ctx.textBaseline = "middle";
-      drawSpacedText(ctx, footer.toUpperCase(), w / 2, cursorY, 4 * s);
-      cursorY -= 54 * s;
+      drawSpacedText(ctx, eyebrow.trim().toUpperCase(), ax, cursorY + 14 * s, 7 * s, align);
+      cursorY += 44 * s;
+    }
+
+    // Headline
+    if (headLines.length > 0) {
+      ctx.font = `600 ${Math.round(headlineSize * s)}px ${fonts.display}`;
+      ctx.fillStyle = textColor;
+      ctx.textAlign = align;
+      ctx.textBaseline = "middle";
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 18 * s;
+      for (const line of headLines) {
+        ctx.fillText(line, ax, cursorY + (headlineSize * s) / 2);
+        cursorY += (headlineSize + 8) * s;
+      }
+      ctx.shadowBlur = 0;
+
+      // Gold hairline divider
+      const ruleW = 96 * s * enterP;
+      const ruleStartX =
+        align === "left" ? ax : align === "right" ? ax - ruleW : ax - ruleW / 2;
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = Math.max(2, 2.5 * s);
+      ctx.beginPath();
+      ctx.moveTo(ruleStartX, cursorY + 10 * s);
+      ctx.lineTo(ruleStartX + ruleW, cursorY + 10 * s);
+      ctx.stroke();
+      cursorY += 36 * s;
+    }
+
+    // Subheadline
+    if (subLines.length > 0) {
+      ctx.font = `400 ${Math.round(subSize * s)}px ${fonts.body}`;
+      ctx.fillStyle = rgba(textColor, 0.88);
+      ctx.textAlign = align;
+      ctx.textBaseline = "middle";
+      for (const line of subLines) {
+        ctx.fillText(line, ax, cursorY + (subSize * s) / 2);
+        cursorY += (subSize + 12) * s;
+      }
+      cursorY += 14 * s;
     }
 
     // Price / offer pill
@@ -631,7 +941,9 @@ function drawTypographyOverlay(
       const badge = priceBadge.trim();
       const bw = ctx.measureText(badge).width + 58 * s;
       const bh = 60 * s;
-      drawRoundedRect(ctx, (w - bw) / 2, cursorY - bh / 2, bw, bh, bh / 2);
+      const bx = align === "left" ? ax : align === "right" ? ax - bw : ax - bw / 2;
+      const by = cursorY + bh / 2;
+      drawRoundedRect(ctx, bx, by - bh / 2, bw, bh, bh / 2);
       ctx.fillStyle = rgba(backgroundColor, 0.72);
       ctx.fill();
       ctx.strokeStyle = rgba(accentColor, 0.9);
@@ -640,59 +952,16 @@ function drawTypographyOverlay(
       ctx.fillStyle = accentColor;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(badge, w / 2, cursorY + 1 * s);
-      cursorY -= 68 * s;
+      ctx.fillText(badge, bx + bw / 2, by + 1 * s);
+      cursorY += 72 * s;
     }
 
-    // Subheadline
-    if (subheadline.trim()) {
-      ctx.font = `400 ${Math.round(32 * s)}px ${fonts.body}`;
-      ctx.fillStyle = rgba(textColor, 0.88);
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const lines = wrapText(ctx, subheadline, w - 160 * s, 2);
-      for (let i = lines.length - 1; i >= 0; i--) {
-        ctx.fillText(lines[i], w / 2, cursorY);
-        cursorY -= 44 * s;
-      }
-      cursorY -= 8 * s;
-    }
-
-    // Gold hairline divider
-    if (headline.trim()) {
-      const ruleW = 96 * s * enterP;
-      ctx.strokeStyle = accentColor;
-      ctx.lineWidth = Math.max(2, 2.5 * s);
-      ctx.beginPath();
-      ctx.moveTo(w / 2 - ruleW / 2, cursorY);
-      ctx.lineTo(w / 2 + ruleW / 2, cursorY);
-      ctx.stroke();
-      cursorY -= 42 * s;
-    }
-
-    // Headline
-    if (headline.trim()) {
-      const fontSize = isMontage ? 78 : 88;
-      ctx.font = `600 ${Math.round(fontSize * s)}px ${fonts.display}`;
-      ctx.fillStyle = textColor;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.shadowColor = "rgba(0,0,0,0.45)";
-      ctx.shadowBlur = 18 * s;
-      const lines = wrapText(ctx, headline, w - 144 * s, 3);
-      for (let i = lines.length - 1; i >= 0; i--) {
-        ctx.fillText(lines[i], w / 2, cursorY);
-        cursorY -= (fontSize + 8) * s;
-      }
-      ctx.shadowBlur = 0;
-    }
-
-    // Eyebrow
-    if (eyebrow.trim()) {
+    // Footer CTA / handle
+    if (footer) {
       ctx.font = `500 ${Math.round(25 * s)}px ${fonts.body}`;
-      ctx.fillStyle = accentColor;
+      ctx.fillStyle = rgba(textColor, 0.82);
       ctx.textBaseline = "middle";
-      drawSpacedText(ctx, eyebrow.trim().toUpperCase(), w / 2, cursorY - 6 * s, 7 * s);
+      drawSpacedText(ctx, footer.toUpperCase(), ax, cursorY + 16 * s, 4 * s, align);
     }
   }
 
@@ -955,6 +1224,106 @@ function drawBeforeAfterSegment(
   }
 }
 
+function drawPlaceholderSlotFrame(
+  ctx: CanvasRenderingContext2D,
+  clip: StudioProject["clips"][number],
+  slotIndex: number,
+  totalSlots: number,
+  durationSec: number,
+  project: StudioProject,
+  w: number,
+  h: number,
+  localTime: number
+) {
+  const s = w / 1080;
+  const { backgroundColor, accentColor, textColor, fontStyle } = project.branding;
+  const fonts = getFonts(fontStyle);
+
+  // Rich template-themed backdrop
+  ctx.save();
+  ctx.fillStyle = backgroundColor;
+  ctx.fillRect(0, 0, w, h);
+
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.42, 0, w * 0.5, h * 0.42, Math.max(w, h) * 0.72);
+  grad.addColorStop(0, rgba(accentColor, 0.24));
+  grad.addColorStop(0.55, rgba(accentColor, 0.08));
+  grad.addColorStop(1, rgba(backgroundColor, 0));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle dashed placeholder frame
+  const padX = 96 * s;
+  const padY = Math.min(200 * s, h * 0.14);
+  const boxW = w - padX * 2;
+  const boxH = h - padY * 2;
+  ctx.save();
+  ctx.setLineDash([16 * s, 12 * s]);
+  ctx.strokeStyle = rgba(accentColor, 0.48);
+  ctx.lineWidth = Math.max(2, 3 * s);
+  drawRoundedRect(ctx, padX, padY, boxW, boxH, 36 * s);
+  ctx.stroke();
+  ctx.restore();
+
+  // Gentle pulse on the + badge
+  const pulse = 1 + Math.sin(localTime * 3.5) * 0.04;
+  const cx = w / 2;
+  const cy = h * 0.43;
+  const r = 64 * s * pulse;
+
+  ctx.fillStyle = rgba(accentColor, 0.18);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = rgba(accentColor, 0.85);
+  ctx.lineWidth = Math.max(2, 3 * s);
+  ctx.stroke();
+
+  // Plus symbol
+  const arm = 24 * s;
+  ctx.strokeStyle = textColor;
+  ctx.lineWidth = Math.max(3, 5 * s);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx - arm, cy);
+  ctx.lineTo(cx + arm, cy);
+  ctx.moveTo(cx, cy - arm);
+  ctx.lineTo(cx, cy + arm);
+  ctx.stroke();
+
+  // Slot index badge
+  const pillText = `SLOT ${slotIndex + 1} OF ${Math.max(1, totalSlots)} · ${durationSec.toFixed(1)}S`;
+  ctx.font = `600 ${Math.round(24 * s)}px ${fonts.body}`;
+  const pillW = ctx.measureText(pillText).width + 44 * s;
+  const pillH = 48 * s;
+  const pillY = cy - r - 56 * s;
+  drawRoundedRect(ctx, cx - pillW / 2, pillY - pillH / 2, pillW, pillH, pillH / 2);
+  ctx.fillStyle = rgba(accentColor, 0.22);
+  ctx.fill();
+  ctx.strokeStyle = rgba(accentColor, 0.6);
+  ctx.lineWidth = Math.max(1.5, 2 * s);
+  ctx.stroke();
+  ctx.fillStyle = accentColor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(pillText, cx, pillY + 1 * s);
+
+  // Slot title
+  const title = clip.slotLabel || clip.name || `Slot ${slotIndex + 1}`;
+  ctx.font = `600 ${Math.round(62 * s)}px ${fonts.display}`;
+  ctx.fillStyle = textColor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(title, cx, cy + r + 58 * s);
+
+  // Slot hint
+  const hint = clip.slotHint || "Tap slot to add photo or video";
+  ctx.font = `400 ${Math.round(30 * s)}px ${fonts.body}`;
+  ctx.fillStyle = rgba(textColor, 0.78);
+  ctx.fillText(hint, cx, cy + r + 114 * s);
+
+  ctx.restore();
+}
+
 function drawSingleClipSegment(
   ctx: CanvasRenderingContext2D,
   seg: Extract<TimelineSegment, { kind: "clip" }>,
@@ -966,6 +1335,20 @@ function drawSingleClipSegment(
   extraScale = 1
 ) {
   const clip = project.clips[seg.clipIndex];
+  if (clip?.isPlaceholder) {
+    drawPlaceholderSlotFrame(
+      ctx,
+      clip,
+      seg.clipIndex,
+      project.clips.length,
+      seg.durationSec,
+      project,
+      w,
+      h,
+      localTime
+    );
+    return;
+  }
   const el = clip ? media.clips.get(clip.id) : undefined;
   const src = el ? getSourceDims(el) : null;
   if (!src || !clip) {
@@ -1296,10 +1679,10 @@ export function renderReelFrame(
     }
   }
 
-  // Logo & template typography (optional so users can also use purely custom CapCut text layers)
+  // Logo & optional brand card typography
   drawLogo(ctx, media.logo, project, w, h, false);
   if (project.showTemplateText !== false) {
-    drawTypographyOverlay(ctx, project, w, h, t, timeline.totalDurationSec);
+    drawTypographyOverlay(ctx, project, w, h, t, timeline.totalDurationSec, Boolean(media.logo));
   }
 
   // Custom Multi-Layer Text & Captions track
@@ -1335,7 +1718,7 @@ export function getRequiredVideoSeeks(
 
   const registerClip = (clipIndex: number, offsetSec: number, segDur: number) => {
     const clip = project.clips[clipIndex];
-    if (!clip || clip.kind !== "video") return;
+    if (!clip || clip.isPlaceholder || clip.kind !== "video") return;
     const dur = Math.max(0.1, clip.sourceDuration || 10);
     const target = computeClipSourceVideoTime(clip, offsetSec, segDur);
     const looped = target % dur;

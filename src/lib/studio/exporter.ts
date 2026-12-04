@@ -222,7 +222,8 @@ export async function exportReelVideo(params: {
   const wantsAudio = Boolean(
     project.music ||
       (project.audioTracks && project.audioTracks.some((t) => !t.muted && t.volume > 0.01)) ||
-      (project.keepClipAudio && project.clips.some((c) => c.kind === "video" && !c.muted))
+      (project.keepClipAudio &&
+        project.clips.some((c) => !c.isPlaceholder && c.kind === "video" && !c.muted))
   );
   if (wantsAudio) {
     onProgress?.({

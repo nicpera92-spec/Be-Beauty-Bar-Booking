@@ -83,6 +83,7 @@ export async function loadMediaMapForProject(project: StudioProject): Promise<Lo
   const clips = new Map<string, HTMLImageElement | HTMLVideoElement>();
   await Promise.all(
     project.clips.map(async (clip) => {
+      if (clip.isPlaceholder || !clip.objectUrl) return;
       try {
         if (clip.kind === "video") {
           const v = await loadVideoElement(clip.objectUrl);
@@ -295,6 +296,33 @@ export async function createLogoFromFile(file: File): Promise<StudioLogo> {
   } catch (err) {
     URL.revokeObjectURL(objectUrl);
     throw err;
+  }
+}
+
+export const DEFAULT_SALON_LOGO_URL = "/studio/be-beauty-bar-logo.jpg";
+
+export async function loadDefaultSalonLogo(): Promise<StudioLogo | null> {
+  try {
+    const res = await fetch(DEFAULT_SALON_LOGO_URL, { cache: "force-cache" });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = await loadImageElement(objectUrl);
+      return {
+        name: "be-beauty-bar-logo.jpg",
+        mimeType: blob.type || "image/jpeg",
+        blob,
+        objectUrl,
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+      };
+    } catch {
+      URL.revokeObjectURL(objectUrl);
+      return null;
+    }
+  } catch {
+    return null;
   }
 }
 

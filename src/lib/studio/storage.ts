@@ -114,7 +114,10 @@ function hydrateUrls(record: StoredProjectRecord): StudioProject {
     ...record,
     clips: record.clips.map((clip) => ({
       ...clip,
-      objectUrl: URL.createObjectURL(clip.blob),
+      objectUrl:
+        clip.isPlaceholder || !clip.blob || clip.blob.size === 0
+          ? ""
+          : URL.createObjectURL(clip.blob),
     })),
     overlays: (record.overlays ?? []).map((ov) => ({
       ...ov,

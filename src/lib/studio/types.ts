@@ -183,7 +183,26 @@ export type SfxPresetId =
   | "riser"
   | "glitch-zap";
 
-export type LogoPosition = "top" | "bottom" | "watermark" | "endcard" | "hidden";
+export type LogoPosition =
+  | "top"
+  | "bottom"
+  | "top-left"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-right"
+  | "watermark"
+  | "endcard"
+  | "hidden";
+
+export type BrandCardPosition =
+  | "top"
+  | "middle"
+  | "bottom"
+  | "top-left"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-right"
+  | "custom";
 
 export type TimingMode = "auto" | "match-music" | "beat-sync" | "custom";
 
@@ -248,6 +267,12 @@ export type StudioClip = {
   adjustments?: Partial<ColorAdjustments>;
   /** Diamond keyframe animations for scale/position/rotation/opacity. */
   keyframes?: ClipKeyframe[];
+  /** True when this timeline clip is an unfilled template placeholder slot. */
+  isPlaceholder?: boolean;
+  /** Display title for a template slot (e.g. "Opening Hook", "Before", "After"). */
+  slotLabel?: string;
+  /** Helper prompt shown in an empty template slot. */
+  slotHint?: string;
 };
 
 export type ChromaKeySettings = {
@@ -308,6 +333,8 @@ export type StudioTextLayer = {
   animation: TextAnimationStyle;
   stylePreset?: string;
   isCaption?: boolean;
+  /** True when auto-created by a template timeline (replaced if switching templates). */
+  templateGenerated?: boolean;
 };
 
 export type StudioStickerLayer = {
@@ -338,6 +365,8 @@ export type StudioEffectLayer = {
   durationSec: number;
   intensity: number; // 0..1
   speed: number; // 0.2..3
+  /** True when auto-created by a template timeline (replaced if switching templates). */
+  templateGenerated?: boolean;
 };
 
 export type StudioMusicTrack = {
@@ -399,6 +428,11 @@ export type StudioBranding = {
   showFrameBorder: boolean;
   showShimmer: boolean;
   showOutroCard: boolean;
+  /** Placement of the optional Brand Card / Hero Text overlay. Defaults to "bottom". */
+  brandCardPosition?: BrandCardPosition;
+  /** Normalized 0..1 anchor when brandCardPosition === "custom" (dragged on preview). */
+  brandCardX?: number;
+  brandCardY?: number;
 };
 
 export type StudioTextContent = {
@@ -491,6 +525,47 @@ export type ExportResult = {
   warning?: string;
 };
 
+export type TemplateSlotSpec = {
+  label: string;
+  hint: string;
+  durationSec: number;
+  transitionIn: TransitionStyle;
+  transitionDurationSec?: number;
+  motion?: MotionStyle;
+  animIn?: ClipAnimIn;
+  caption?: string;
+};
+
+export type TemplateTextSpec = {
+  text: string;
+  startSec: number;
+  durationSec: number;
+  x: number;
+  y: number;
+  fontFamily: LayerFontFamily;
+  fontSize: number;
+  bold?: boolean;
+  italic?: boolean;
+  uppercase?: boolean;
+  letterSpacing?: number;
+  color: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  bgColor?: string;
+  bgOpacity?: number;
+  glowColor?: string;
+  animation: TextAnimationStyle;
+};
+
+export type TemplateEffectSpec = {
+  type: VideoEffectType;
+  name: string;
+  startSec: number;
+  durationSec: number;
+  intensity: number;
+  speed: number;
+};
+
 export type StudioTemplateMeta = {
   id: TemplateId;
   name: string;
@@ -511,6 +586,11 @@ export type StudioTemplateMeta = {
     showShimmer: boolean;
     showOutroCard: boolean;
   };
+  /** Pre-timed placeholder slots, transitions, text and effects for CapCut-style template timelines. */
+  slots: TemplateSlotSpec[];
+  presetText: Partial<StudioTextContent>;
+  presetTextLayers: TemplateTextSpec[];
+  presetEffects: TemplateEffectSpec[];
 };
 
 export type TimelineSegment =
@@ -557,4 +637,5 @@ export type SelectionTarget =
   | { kind: "text"; id: string }
   | { kind: "sticker"; id: string }
   | { kind: "effect"; id: string }
-  | { kind: "audio"; id: string };
+  | { kind: "audio"; id: string }
+  | { kind: "brandCard" };

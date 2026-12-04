@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
 import {
   STUDIO_TEMPLATES,
+  applyClipsToProjectSlots,
+  applyTemplateTimeline,
   applyTemplateToProject,
+  clearTemplateSlot,
   computeClipSourceVideoTime,
   computeCoverCrop,
   computeTimeline,
   createDefaultProject,
+  fillTemplateSlot,
   getDimensionsForAspect,
+  getTemplateTotalDuration,
   interpolateClipKeyframes,
   resolveTargetDuration,
   splitClipAtTime,
 } from "./templates";
+import { computeBrandCardAnchor, computeLogoRect } from "./renderer";
 import {
   autoTimeScriptToCaptions,
   exportCaptionsToSrt,
@@ -173,5 +179,88 @@ for (const preset of SFX_PRESETS) {
   assert.ok(blob.size > 1000, `Expected non-empty WAV for ${preset.id}`);
   assert.ok(durationSec > 0.1);
 }
+
+// 13. New projects start with top-left logo ON and brand card text overlay OFF
+assert.equal(emptyProj.showTemplateText, false, "Brand card text overlay should default to off");
+assert.equal(emptyProj.branding.logoPosition, "top-left", "Default logo position should be top-left");
+
+// 14. Template timelines build pre-timed placeholder slots, transitions, preset text & effects
+for (const tpl of STUDIO_TEMPLATES) {
+  assert.ok(tpl.slots.length >= 3, `Template ${tpl.id} should define at least 3 slots`);
+  const built = applyTemplateTimeline(emptyProj, tpl.id);
+  assert.equal(built.useManualTimeline, true);
+  assert.equal(built.clips.length, tpl.slots.length);
+  assert.ok(built.clips.every((c) => c.isPlaceholder), `All empty slots should be placeholders for ${tpl.id}`);
+  assert.ok((built.textLayers ?? []).length >= 2, `Template ${tpl.id} should include preset text layers`);
+  assert.ok((built.effects ?? []).length >= 1, `Template ${tpl.id} should include preset effects`);
+  const tl = computeTimeline(built);
+  assert.ok(
+    Math.abs(tl.totalDurationSec - getTemplateTotalDuration(tpl)) < 0.25,
+    `Computed duration should match template total for ${tpl.id}`
+  );
+}
+
+// 15. Filling slots preserves timing & transitions, auto-fits short/long video, and clearing resets slot
+const tplProj = applyTemplateTimeline(emptyProj, "midnight-editorial");
+const slot0 = tplProj.clips[0];
+const slot1 = tplProj.clips[1];
+const longVideo = makeClip("vid-long", "video", 14);
+const shortVideo = makeClip("vid-short", "video", 1.5);
+const photo = makeClip("img-1", "image", 0);
+
+const filledLong = fillTemplateSlot(slot0, longVideo);
+assert.equal(filledLong.isPlaceholder, false);
+assert.equal(filledLong.durationSec, slot0.durationSec);
+assert.equal(filledLong.transitionIn, slot0.transitionIn);
+assert.equal(filledLong.speed, 1);
+
+const filledShort = fillTemplateSlot(slot1, shortVideo);
+assert.equal(filledShort.isPlaceholder, false);
+assert.equal(filledShort.durationSec, slot1.durationSec);
+assert.ok((filledShort.speed ?? 1) < 1 && (filledShort.speed ?? 1) >= 0.5, "Short video slows smoothly to fit slot");
+
+// Batch filling fills empty slots in sequence and appends overflow
+const batchRes = applyClipsToProjectSlots(
+  tplProj,
+  [photo, longVideo, shortVideo, makeClip("img-4"), makeClip("img-extra")],
+  slot1.id
+);
+assert.equal(batchRes.filledCount, 4, "Should fill all 4 template slots");
+assert.equal(batchRes.appendedCount, 1, "Should append 1 leftover clip");
+assert.equal(batchRes.project.clips.length, 5);
+assert.equal(batchRes.project.clips[1].id, slot1.id, "Targeted slot should keep its slot ID");
+assert.equal(batchRes.project.clips[1].isPlaceholder, false);
+assert.equal(batchRes.project.clips[1].transitionIn, slot1.transitionIn);
+
+// Clearing a filled slot reverts it to an empty placeholder keeping timing & transition
+const cleared = clearTemplateSlot(batchRes.project.clips[1]);
+assert.equal(cleared.isPlaceholder, true);
+assert.equal(cleared.durationSec, slot1.durationSec);
+assert.equal(cleared.transitionIn, slot1.transitionIn);
+assert.equal(cleared.slotLabel, slot1.slotLabel);
+
+// 16. Logo corner placements & Brand Card positioning respect safe areas and avoid collisions
+const tlLogo = computeLogoRect("top-left", 500, 500, 1080, 1920, 1, false);
+const trLogo = computeLogoRect("top-right", 500, 500, 1080, 1920, 1, false);
+const blLogo = computeLogoRect("bottom-left", 500, 500, 1080, 1920, 1, false);
+const brLogo = computeLogoRect("bottom-right", 500, 500, 1080, 1920, 1, false);
+assert.ok(tlLogo && trLogo && blLogo && brLogo, "All 4 corner logo rects should compute");
+assert.ok(tlLogo.x >= 50 && tlLogo.y >= 80, "Top-left logo should respect safe margins");
+assert.ok(trLogo.x > 800 && trLogo.x + trLogo.drawW <= 1030, "Top-right logo inside right safe margin");
+assert.ok(blLogo.x === tlLogo.x && blLogo.y > 1500, "Bottom-left logo aligned to left bottom safe area");
+assert.ok(brLogo.x === trLogo.x && brLogo.y === blLogo.y, "Bottom-right logo aligned to right bottom safe area");
+assert.equal(computeLogoRect("hidden", 500, 500, 1080, 1920, 1, false), null);
+
+const topCardWithLogo = computeBrandCardAnchor("top-left", undefined, undefined, "top-left", true, 1080, 1920, 600, 300);
+const topCardNoLogo = computeBrandCardAnchor("top-left", undefined, undefined, "hidden", false, 1080, 1920, 600, 300);
+assert.ok(topCardWithLogo.topY > topCardNoLogo.topY, "Brand card at top-left should shift down below top-left logo");
+assert.equal(topCardWithLogo.align, "left");
+
+const midCard = computeBrandCardAnchor("middle", undefined, undefined, "top-left", true, 1080, 1920, 700, 320);
+assert.equal(midCard.align, "center");
+assert.ok(Math.abs(midCard.topY - (1920 - 320) / 2) < 2, "Middle brand card should center vertically");
+
+const customCard = computeBrandCardAnchor("custom", 0.3, 0.4, "top-left", true, 1080, 1920, 400, 200);
+assert.ok(customCard.topY > 500 && customCard.topY < 800, "Custom dragged brand card should track Y anchor");
 
 console.log("All Content Studio + CapCut engine unit tests passed!");

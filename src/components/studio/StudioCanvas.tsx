@@ -32,6 +32,8 @@ interface StudioCanvasProps {
   onTimeChange: (sec: number) => void;
   onPlayingChange: (playing: boolean) => void;
   onMoveLayer?: (target: SelectionTarget, x: number, y: number) => void;
+  onFillSlotClick?: (clipId: string) => void;
+  onDropFilesOnSlot?: (clipId: string, files: FileList) => void;
 }
 
 export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(function StudioCanvas(
@@ -44,6 +46,8 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     onTimeChange,
     onPlayingChange,
     onMoveLayer,
+    onFillSlotClick,
+    onDropFilesOnSlot,
   },
   ref
 ) {
@@ -73,6 +77,7 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
 
   const [mediaVersion, setMediaVersion] = useState(0);
   const [snapGuides, setSnapGuides] = useState<{ cx: boolean; cy: boolean }>({ cx: false, cy: false });
+  const [isDragOver, setIsDragOver] = useState(false);
 
   currentTimeRef.current = currentTime;
   isPlayingRef.current = isPlaying;
@@ -103,7 +108,10 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
 
   // Sync loaded visual media (clips, logo, overlays, image stickers)
   const clipSig = useMemo(
-    () => project.clips.map((c) => `${c.id}:${c.objectUrl}:${c.kind}`).join("|"),
+    () =>
+      project.clips
+        .map((c) => `${c.id}:${c.isPlaceholder ? 1 : 0}:${c.objectUrl}:${c.kind}`)
+        .join("|"),
     [project.clips]
   );
   const overlaySig = useMemo(
@@ -162,6 +170,18 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     const loadAll = async () => {
       await Promise.all([
         ...project.clips.map(async (clip) => {
+          if (clip.isPlaceholder || !clip.objectUrl) {
+            const stale = prevClips.get(clip.id);
+            if (stale) {
+              if (stale instanceof HTMLVideoElement) {
+                stale.pause();
+                stale.removeAttribute("src");
+                stale.load();
+              }
+              prevClips.delete(clip.id);
+            }
+            return;
+          }
           const existing = prevClips.get(clip.id);
           if (existing && existing.src === clip.objectUrl) return;
           try {
@@ -472,9 +492,12 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     };
   }, [isPlaying, drawAt, onTimeChange, syncExtraAudioAt]);
 
-  // Direct on-canvas drag for Text / Sticker / Overlay layers
+  // Direct on-canvas drag for Text / Sticker / Overlay / Brand Card layers
   const isDraggableSelection =
-    selection.kind === "text" || selection.kind === "sticker" || selection.kind === "overlay";
+    selection.kind === "text" ||
+    selection.kind === "sticker" ||
+    selection.kind === "overlay" ||
+    selection.kind === "brandCard";
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!canvasRef.current) return;
@@ -519,10 +542,40 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     }
   };
 
+  // Detect if playhead is currently on an empty template placeholder slot
+  const activePlaceholder = useMemo(() => {
+    const seg =
+      timeline.segments.find((s) => currentTime >= s.startSec && currentTime < s.endSec) ??
+      timeline.segments[timeline.segments.length - 1];
+    if (!seg || seg.kind !== "clip") return null;
+    const clip = project.clips[seg.clipIndex];
+    if (!clip?.isPlaceholder) return null;
+    return { clip, index: seg.clipIndex };
+  }, [timeline.segments, currentTime, project.clips]);
+
   return (
-    <div className="relative flex h-full w-full items-center justify-center overflow-hidden p-1.5 sm:p-3">
+    <div
+      className="relative flex h-full w-full items-center justify-center overflow-hidden p-1.5 sm:p-3"
+      onDragOver={(e) => {
+        if (!activePlaceholder || !onDropFilesOnSlot) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        if (!isDragOver) setIsDragOver(true);
+      }}
+      onDragLeave={() => setIsDragOver(false)}
+      onDrop={(e) => {
+        setIsDragOver(false);
+        if (!activePlaceholder || !onDropFilesOnSlot) return;
+        e.preventDefault();
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          onDropFilesOnSlot(activePlaceholder.clip.id, e.dataTransfer.files);
+        }
+      }}
+    >
       <div
-        className="relative flex items-center justify-center overflow-hidden rounded-2xl border-2 border-[#ffffff] bg-[#0f172a] shadow-[0_18px_42px_rgba(99,102,241,0.18),0_4px_14px_rgba(236,72,153,0.10)]"
+        className={`relative flex items-center justify-center overflow-hidden rounded-2xl border-2 bg-[#0f172a] shadow-[0_18px_42px_rgba(99,102,241,0.18),0_4px_14px_rgba(236,72,153,0.10)] transition-colors ${
+          isDragOver ? "border-[#ec4899] ring-4 ring-[#ec4899]/30" : "border-[#ffffff]"
+        }`}
         style={{
           aspectRatio: `${canvasW} / ${canvasH}`,
           maxHeight: "100%",
@@ -559,8 +612,25 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
           </div>
         )}
 
+        {/* Interactive pill to fill the active empty template slot */}
+        {activePlaceholder && !isDraggableSelection && onFillSlotClick && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onFillSlotClick(activePlaceholder.clip.id);
+            }}
+            className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#6366f1] via-[#8b5cf6] to-[#ec4899] px-3.5 py-1.5 text-[11px] font-semibold text-[#ffffff] shadow-[0_6px_18px_rgba(124,58,237,0.45)] hover:brightness-110 active:scale-95 transition whitespace-nowrap max-w-[92%] truncate"
+          >
+            <span className="text-[13px] leading-none">+</span>
+            <span className="truncate">
+              Add to Slot {activePlaceholder.index + 1}: {activePlaceholder.clip.slotLabel || activePlaceholder.clip.name}
+            </span>
+          </button>
+        )}
+
         {/* Subtle center play badge when paused and empty/idle */}
-        {!isPlaying && !isDraggableSelection && (
+        {!isPlaying && !isDraggableSelection && !activePlaceholder && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#ffffff]/80 bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-[#ffffff] backdrop-blur-md shadow-[0_8px_24px_rgba(124,58,237,0.45)]">
               <svg className="h-5 w-5 translate-x-0.5" fill="currentColor" viewBox="0 0 24 24">

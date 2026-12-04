@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { computeTimeline } from "@/lib/studio/templates";
 import type { SelectionTarget, StudioProject } from "@/lib/studio/types";
 
@@ -14,6 +14,9 @@ interface StudioTimelineProps {
   onSelect: (target: SelectionTarget) => void;
   onSelectTransitionForClip: (clipId: string) => void;
   onAddMediaClick: () => void;
+  onFillSlotClick?: (clipId: string) => void;
+  onDropFilesOnSlot?: (clipId: string, files: FileList) => void;
+  onFillNextEmptySlot?: () => void;
 }
 
 const LEFT_GUTTER = 62;
@@ -34,10 +37,17 @@ export function StudioTimeline({
   onSelect,
   onSelectTransitionForClip,
   onAddMediaClick,
+  onFillSlotClick,
+  onDropFilesOnSlot,
+  onFillNextEmptySlot,
 }: StudioTimelineProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
   const scrubbingRef = useRef(false);
+  const [dragOverClipId, setDragOverClipId] = useState<string | null>(null);
+
+  const emptySlotCount = project.clips.filter((c) => c.isPlaceholder).length;
+  const filledClipCount = project.clips.length - emptySlotCount;
 
   const timeline = useMemo(() => computeTimeline(project), [project]);
   const totalSec = Math.max(5, timeline.totalDurationSec);
@@ -91,12 +101,29 @@ export function StudioTimeline({
     <div className="flex h-full flex-col bg-[#f4f7fc] border-t border-[#d8e2f0]">
       {/* Slim Timeline Utility Header */}
       <div className="flex items-center justify-between gap-2 border-b border-[#dbe4f0] bg-[#ffffff] px-2.5 py-1 text-[11px] text-[#4e607c] shrink-0">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <span className="font-mono font-semibold text-[#16233b]">{currentTime.toFixed(1)}s</span>
           <span className="text-[#72849e]">/ {timeline.totalDurationSec.toFixed(1)}s</span>
-          <span className="hidden sm:inline rounded bg-[#eef3fa] px-1.5 py-0.5 text-[10px] font-medium text-[#3b506e]">
-            {project.clips.length} clip{project.clips.length === 1 ? "" : "s"}
-          </span>
+          {emptySlotCount > 0 ? (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="rounded bg-[#f3e8ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#6d28d9] whitespace-nowrap">
+                {filledClipCount}/{project.clips.length} slots
+              </span>
+              {onFillNextEmptySlot && (
+                <button
+                  type="button"
+                  onClick={onFillNextEmptySlot}
+                  className="rounded-md bg-[#7c3aed] px-2 py-0.5 text-[10px] font-semibold text-[#ffffff] hover:bg-[#6d28d9] whitespace-nowrap"
+                >
+                  + Fill Next
+                </button>
+              )}
+            </div>
+          ) : (
+            <span className="hidden sm:inline rounded bg-[#eef3fa] px-1.5 py-0.5 text-[10px] font-medium text-[#3b506e]">
+              {project.clips.length} clip{project.clips.length === 1 ? "" : "s"}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -241,49 +268,121 @@ export function StudioTimeline({
                       const clip = project.clips[seg.clipIndex];
                       if (!clip) return null;
                       const isSel = selection.kind === "clip" && selection.id === clip.id;
+                      const isDragTarget = dragOverClipId === clip.id;
+                      const hasCutTransition = Boolean(
+                        clip.transitionIn && clip.transitionIn !== "none"
+                      );
 
                       return (
                         <div key={clip.id}>
-                          <button
-                            type="button"
-                            onClick={() => onSelect({ kind: "clip", id: clip.id })}
-                            className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 rounded-lg border px-1.5 text-left overflow-hidden transition ${
-                              isSel
-                                ? "border-[#1e3a5f] bg-[#d6e7ff] ring-2 ring-[#1e3a5f]/35"
-                                : "border-[#b9d3f5] bg-[#e8f2ff] hover:border-[#7daae6]"
-                            }`}
-                            style={{ left, width: Math.max(28, width - 2) }}
-                          >
-                            {clip.kind === "image" && (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={clip.objectUrl}
-                                alt=""
-                                className="h-7 w-5 shrink-0 rounded object-cover"
-                              />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[10px] font-semibold text-[#16233b]">
-                                {clip.name}
+                          {clip.isPlaceholder ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelect({ kind: "clip", id: clip.id });
+                                onSeek(seg.startSec);
+                                onFillSlotClick?.(clip.id);
+                              }}
+                              onDragOver={(e) => {
+                                if (!onDropFilesOnSlot) return;
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = "copy";
+                                if (dragOverClipId !== clip.id) setDragOverClipId(clip.id);
+                              }}
+                              onDragLeave={() => {
+                                if (dragOverClipId === clip.id) setDragOverClipId(null);
+                              }}
+                              onDrop={(e) => {
+                                setDragOverClipId(null);
+                                if (!onDropFilesOnSlot) return;
+                                e.preventDefault();
+                                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                                  onDropFilesOnSlot(clip.id, e.dataTransfer.files);
+                                }
+                              }}
+                              className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 rounded-lg border-2 border-dashed px-2 text-left overflow-hidden transition ${
+                                isDragTarget
+                                  ? "border-[#ec4899] bg-[#fdf2f8] ring-2 ring-[#ec4899]/40"
+                                  : isSel
+                                    ? "border-[#7c3aed] bg-[#ede9fe] ring-2 ring-[#7c3aed]/35"
+                                    : "border-[#a78bfa] bg-[#f5f3ff] hover:border-[#7c3aed] hover:bg-[#ede9fe]"
+                              }`}
+                              style={{ left, width: Math.max(44, width - 2) }}
+                              title={`Empty slot ${seg.clipIndex + 1}: ${clip.slotLabel || clip.name} (${seg.durationSec.toFixed(1)}s) — tap or drop media`}
+                            >
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#7c3aed] text-[12px] font-bold text-[#ffffff]">
+                                +
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-[10px] font-bold text-[#4c1d95]">
+                                  {seg.clipIndex + 1}. {clip.slotLabel || clip.name}
+                                </div>
+                                <div className="truncate text-[9px] font-medium text-[#6d28d9]">
+                                  {seg.durationSec.toFixed(1)}s · Tap to add
+                                </div>
                               </div>
-                              <div className="flex items-center gap-1 text-[9px] text-[#455b7a]">
-                                <span>{seg.durationSec.toFixed(1)}s</span>
-                                {(clip.speed ?? 1) !== 1 && (
-                                  <span className="rounded bg-[#1e3a5f] px-1 text-[#ffffff]">
-                                    {clip.speed}×
-                                  </span>
-                                )}
-                                {clip.reversed && (
-                                  <span className="rounded bg-[#7c3aed] px-1 text-[#ffffff]">
-                                    REV
-                                  </span>
-                                )}
-                                {(clip.keyframes?.length ?? 0) > 0 && (
-                                  <span className="text-[#b88224]">◆</span>
-                                )}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onSelect({ kind: "clip", id: clip.id })}
+                              onDragOver={(e) => {
+                                if (!onDropFilesOnSlot) return;
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = "copy";
+                                if (dragOverClipId !== clip.id) setDragOverClipId(clip.id);
+                              }}
+                              onDragLeave={() => {
+                                if (dragOverClipId === clip.id) setDragOverClipId(null);
+                              }}
+                              onDrop={(e) => {
+                                setDragOverClipId(null);
+                                if (!onDropFilesOnSlot) return;
+                                e.preventDefault();
+                                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                                  onDropFilesOnSlot(clip.id, e.dataTransfer.files);
+                                }
+                              }}
+                              className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 rounded-lg border px-1.5 text-left overflow-hidden transition ${
+                                isDragTarget
+                                  ? "border-[#ec4899] bg-[#fdf2f8] ring-2 ring-[#ec4899]/40"
+                                  : isSel
+                                    ? "border-[#1e3a5f] bg-[#d6e7ff] ring-2 ring-[#1e3a5f]/35"
+                                    : "border-[#b9d3f5] bg-[#e8f2ff] hover:border-[#7daae6]"
+                              }`}
+                              style={{ left, width: Math.max(28, width - 2) }}
+                            >
+                              {clip.kind === "image" && clip.objectUrl && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={clip.objectUrl}
+                                  alt=""
+                                  className="h-7 w-5 shrink-0 rounded object-cover"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-[10px] font-semibold text-[#16233b]">
+                                  {clip.slotLabel ? `${seg.clipIndex + 1}. ${clip.slotLabel}` : clip.name}
+                                </div>
+                                <div className="flex items-center gap-1 text-[9px] text-[#455b7a]">
+                                  <span>{seg.durationSec.toFixed(1)}s</span>
+                                  {(clip.speed ?? 1) !== 1 && (
+                                    <span className="rounded bg-[#1e3a5f] px-1 text-[#ffffff]">
+                                      {clip.speed}×
+                                    </span>
+                                  )}
+                                  {clip.reversed && (
+                                    <span className="rounded bg-[#7c3aed] px-1 text-[#ffffff]">
+                                      REV
+                                    </span>
+                                  )}
+                                  {(clip.keyframes?.length ?? 0) > 0 && (
+                                    <span className="text-[#b88224]">◆</span>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          </button>
+                            </button>
+                          )}
 
                           {/* Per-cut transition button between adjacent clips */}
                           {segIdx > 0 && (
@@ -293,9 +392,17 @@ export function StudioTimeline({
                                 e.stopPropagation();
                                 onSelectTransitionForClip(clip.id);
                               }}
-                              title="Edit transition"
-                              aria-label={`Transition before ${clip.name}`}
-                              className="absolute top-1/2 z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md border border-[#c7d6eb] bg-[#ffffff] text-[9px] font-bold text-[#b88224] shadow-sm hover:scale-110 hover:border-[#1e3a5f]"
+                              title={
+                                hasCutTransition
+                                  ? `Transition: ${clip.transitionIn} (${(clip.transitionDurationSec ?? 0.5).toFixed(2)}s)`
+                                  : "Edit transition"
+                              }
+                              aria-label={`Transition before ${clip.slotLabel || clip.name}`}
+                              className={`absolute top-1/2 z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md border text-[9px] font-bold shadow-sm hover:scale-110 transition ${
+                                hasCutTransition
+                                  ? "border-[#c4b5fd] bg-[#f5f3ff] text-[#7c3aed] hover:border-[#6d28d9]"
+                                  : "border-[#c7d6eb] bg-[#ffffff] text-[#b88224] hover:border-[#1e3a5f]"
+                              }`}
                               style={{ left }}
                             >
                               ✦

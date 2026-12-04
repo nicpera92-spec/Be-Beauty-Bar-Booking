@@ -239,6 +239,8 @@ interface StudioInspectorProps {
   onDeleteEffect: (id: string) => void;
   onUpdateAudioClip: (id: string, patch: Partial<StudioAudioClip>) => void;
   onDeleteAudioClip: (id: string) => void;
+  onFillOrReplaceClip?: (clipId: string) => void;
+  onClearSlot?: (clipId: string) => void;
 }
 
 const INPUT_CLS =
@@ -307,6 +309,8 @@ export function StudioInspector({
   onDeleteEffect,
   onUpdateAudioClip,
   onDeleteAudioClip,
+  onFillOrReplaceClip,
+  onClearSlot,
 }: StudioInspectorProps) {
   if (selection.kind === "none") {
     return (
@@ -333,9 +337,15 @@ export function StudioInspector({
       <div className="space-y-3.5 p-3 text-xs text-[#16233b]">
         <div className="flex items-center justify-between gap-2 border-b border-[#e2eaf5] pb-2">
           <div className="min-w-0">
-            <div className="truncate font-semibold text-[#16233b]">{clip.name}</div>
+            <div className="truncate font-semibold text-[#16233b]">
+              {clip.isPlaceholder ? clip.slotLabel || clip.name : clip.name}
+            </div>
             <div className="text-[10px] text-[#5e718d]">
-              {clip.kind === "video" ? "Video Clip" : "Photo Clip"} · Clip #{idx + 1}
+              {clip.isPlaceholder
+                ? `Empty Template Slot · #${idx + 1}`
+                : `${clip.kind === "video" ? "Video Clip" : "Photo Clip"} · ${
+                    clip.slotLabel ? `Slot ${idx + 1}: ${clip.slotLabel}` : `Clip #${idx + 1}`
+                  }`}
             </div>
           </div>
           <button
@@ -347,15 +357,63 @@ export function StudioInspector({
           </button>
         </div>
 
+        {/* Template slot fill / replace / clear controls */}
+        {clip.isPlaceholder ? (
+          <div className="space-y-2 rounded-xl border border-dashed border-[#a78bfa] bg-[#f5f3ff] p-2.5">
+            <div className="text-[11px] font-semibold text-[#4c1d95]">
+              {clip.slotHint || "Add a photo or video clip for this slot"}
+            </div>
+            <p className="text-[10px] text-[#6d28d9]">
+              Your media auto-fits this slot&apos;s {(clip.durationSec ?? 3).toFixed(1)}s duration
+              and keeps its transition.
+            </p>
+            {onFillOrReplaceClip && (
+              <button
+                type="button"
+                onClick={() => onFillOrReplaceClip(clip.id)}
+                className="w-full rounded-lg bg-gradient-to-r from-[#6366f1] via-[#8b5cf6] to-[#ec4899] py-2 text-[11px] font-semibold text-[#ffffff] shadow-sm hover:brightness-110"
+              >
+                + Add Photo or Video to Slot
+              </button>
+            )}
+          </div>
+        ) : (
+          (onFillOrReplaceClip || (clip.slotLabel && onClearSlot)) && (
+            <div className="flex gap-1.5">
+              {onFillOrReplaceClip && (
+                <button
+                  type="button"
+                  onClick={() => onFillOrReplaceClip(clip.id)}
+                  className="flex-1 rounded-lg border border-[#c4b5fd] bg-[#f5f3ff] px-2 py-1.5 text-[11px] font-semibold text-[#5b21b6] hover:bg-[#ede9fe]"
+                >
+                  ↻ Replace Media
+                </button>
+              )}
+              {clip.slotLabel && onClearSlot && (
+                <button
+                  type="button"
+                  onClick={() => onClearSlot(clip.id)}
+                  className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2.5 py-1.5 text-[11px] font-medium text-[#526580] hover:border-[#1e3a5f]"
+                  title="Reset back to an empty template slot while keeping duration & transition"
+                >
+                  Clear Slot
+                </button>
+              )}
+            </div>
+          )
+        )}
+
         {/* Quick CapCut Clip Actions */}
         <div className="grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            onClick={onSplitAtPlayhead}
-            className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1.5 text-[11px] font-medium text-[#16233b] shadow-2xs hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
-          >
-            ✂ Split
-          </button>
+          {!clip.isPlaceholder && (
+            <button
+              type="button"
+              onClick={onSplitAtPlayhead}
+              className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1.5 text-[11px] font-medium text-[#16233b] shadow-2xs hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
+            >
+              ✂ Split
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onDuplicateClip(clip.id)}
@@ -363,13 +421,15 @@ export function StudioInspector({
           >
             ⧉ Copy
           </button>
-          <button
-            type="button"
-            onClick={onFreezeFrame}
-            className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1.5 text-[11px] font-medium text-[#16233b] hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
-          >
-            ❄ Freeze
-          </button>
+          {!clip.isPlaceholder && (
+            <button
+              type="button"
+              onClick={onFreezeFrame}
+              className="rounded-lg border border-[#d5e0ef] bg-[#ffffff] px-2 py-1.5 text-[11px] font-medium text-[#16233b] hover:border-[#1e3a5f] hover:bg-[#f0f5fc]"
+            >
+              ❄ Freeze
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onMoveClip(clip.id, -1)}
@@ -1073,6 +1133,48 @@ export function StudioInspector({
           display={`${tx.fontSize}px`}
           onChange={(v) => onUpdateTextLayer(tx.id, { fontSize: v })}
         />
+
+        {/* Quick Placement Presets (also draggable directly on preview) */}
+        <div className={CARD_CLS}>
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+              Position
+            </span>
+            <span className="text-[9px] text-[#6b7d97]">or drag on video</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { label: "Top Left", x: 0.24, y: 0.14 },
+                { label: "Top", x: 0.5, y: 0.14 },
+                { label: "Top Right", x: 0.76, y: 0.14 },
+                { label: "Left", x: 0.24, y: 0.5 },
+                { label: "Middle", x: 0.5, y: 0.5 },
+                { label: "Right", x: 0.76, y: 0.5 },
+                { label: "Bottom Left", x: 0.24, y: 0.84 },
+                { label: "Bottom", x: 0.5, y: 0.84 },
+                { label: "Bottom Right", x: 0.76, y: 0.84 },
+              ] as const
+            ).map((pos) => {
+              const active =
+                Math.abs(tx.x - pos.x) < 0.04 && Math.abs(tx.y - pos.y) < 0.04;
+              return (
+                <button
+                  key={pos.label}
+                  type="button"
+                  onClick={() => onUpdateTextLayer(tx.id, { x: pos.x, y: pos.y })}
+                  className={`rounded py-1 text-[10px] font-semibold transition ${
+                    active
+                      ? "bg-[#1e3a5f] text-[#ffffff]"
+                      : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                  }`}
+                >
+                  {pos.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button

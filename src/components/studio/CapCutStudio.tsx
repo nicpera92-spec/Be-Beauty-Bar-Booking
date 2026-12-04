@@ -19,6 +19,7 @@ import {
   createLogoFromFile,
   createMusicFromFile,
   createOverlayFromFile,
+  loadDefaultSalonLogo,
 } from "@/lib/studio/mediaLoader";
 import { SFX_PRESETS, createSfxAudioClip, generateSfxWavBlob } from "@/lib/studio/sfx";
 import {
@@ -36,14 +37,18 @@ import {
 import {
   LUXURY_PALETTES,
   STUDIO_TEMPLATES,
-  applyTemplateToProject,
+  applyClipsToProjectSlots,
+  applyTemplateTimeline,
+  clearTemplateSlot,
   computeTimeline,
   createDefaultProject,
   getDimensionsForAspect,
+  getTemplateTotalDuration,
   splitClipAtTime,
 } from "@/lib/studio/templates";
 import type {
   AspectRatio,
+  BrandCardPosition,
   CanvasBgMode,
   ColorAdjustments,
   ExportFps,
@@ -56,8 +61,10 @@ import type {
   SelectionTarget,
   SfxPresetId,
   StudioAudioClip,
+  StudioBranding,
   StudioClip,
   StudioEffectLayer,
+  StudioLogo,
   StudioOverlay,
   StudioProject,
   StudioServiceOption,
@@ -83,31 +90,54 @@ import { StudioTimeline } from "./StudioTimeline";
 const STUDIO_TUTORIAL_STEPS: TutorialStep[] = [
   {
     title: "Welcome to Studio",
-    body: "Make a short promo video in a few minutes: add clips, polish them, export, and post. Tap Next for the 5 quick steps.",
-    tip: "Not sure where to start? Open Templates for a ready-made look.",
+    body: "Start with a clean video or pick a Template for a ready-made timeline with pre-timed slots, transitions, and text.",
+    tip: "On phone, drag the divider handle between the video and timeline to resize them.",
   },
   {
-    title: "1. Add your clips",
-    body: "Open Media and upload videos or photos from your device. Tap a file to drop it on the timeline at the bottom.",
+    title: "1. Add clips or fill a template",
+    body: "Open Templates to load timed placeholder slots, then tap any empty slot to add photos or videos — or open Media to build from scratch.",
   },
   {
     title: "2. Trim and arrange",
-    body: "Tap a clip on the timeline, then use Edit to split, trim or delete it. Drag clips left or right to reorder them.",
+    body: "Tap any clip or slot on the timeline, then use Edit to split, resize, replace media, or change transitions between cuts.",
     tip: "Made a mistake? Undo is the arrow at the top.",
   },
   {
-    title: "3. Make it look great",
-    body: "Filters change the color, Effects add motion and glow. Every button shows a live preview, so just tap one you like.",
+    title: "3. Style, brand & sound",
+    body: "Use Filters & Effects for look, Brand for optional corner logos or a movable Brand Card, and Text/Audio for titles & music.",
   },
   {
-    title: "4. Add text and sound",
-    body: "Text adds titles, Captions adds subtitles, Audio adds music and sound effects. Use Ratio to pick 9:16 for Reels and Stories.",
-  },
-  {
-    title: "5. Export and post",
+    title: "4. Export and post",
     body: "Tap Export, then Start Export. When it's ready, use Post to Instagram or Download to save the video.",
     tip: "Tap Save often. Your projects are listed under Projects.",
   },
+];
+
+const MOBILE_SPLIT_STORAGE_KEY = "studio-mobile-preview-ratio";
+const DEFAULT_MOBILE_PREVIEW_RATIO = 0.38;
+const MIN_MOBILE_PREVIEW_RATIO = 0.22;
+const MAX_MOBILE_PREVIEW_RATIO = 0.62;
+
+const LOGO_POSITION_OPTIONS: { id: LogoPosition; label: string }[] = [
+  { id: "top-left", label: "Top Left" },
+  { id: "top", label: "Top" },
+  { id: "top-right", label: "Top Right" },
+  { id: "bottom-left", label: "Bottom Left" },
+  { id: "bottom", label: "Bottom" },
+  { id: "bottom-right", label: "Bottom Right" },
+  { id: "watermark", label: "Watermark" },
+  { id: "endcard", label: "Endcard" },
+  { id: "hidden", label: "Hidden" },
+];
+
+const BRAND_CARD_POSITION_OPTIONS: { id: BrandCardPosition; label: string }[] = [
+  { id: "top-left", label: "Top Left" },
+  { id: "top", label: "Top" },
+  { id: "top-right", label: "Top Right" },
+  { id: "middle", label: "Middle" },
+  { id: "bottom-left", label: "Bottom Left" },
+  { id: "bottom", label: "Bottom" },
+  { id: "bottom-right", label: "Bottom Right" },
 ];
 
 export type StudioToolTab =
@@ -337,6 +367,10 @@ export function CapCutStudio({
   const extraAudioInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const srtInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingSlotIdRef = useRef<string | null>(null);
+  const defaultLogoRef = useRef<StudioLogo | null>(null);
+  const mobileWorkspaceRef = useRef<HTMLDivElement | null>(null);
+  const mobileSplitDragRef = useRef<{ active: boolean; pointerId: number } | null>(null);
 
   const [project, setProject] = useState<StudioProject>(() =>
     createDefaultProject({
@@ -402,6 +436,12 @@ export function CapCutStudio({
   const [isDesktop, setIsDesktop] = useState(true);
   const [useStockPreview, setUseStockPreview] = useState(true);
   const [hoveredEffectType, setHoveredEffectType] = useState<VideoEffectType | null>(null);
+  const [mobilePreviewRatio, setMobilePreviewRatio] = useState(DEFAULT_MOBILE_PREVIEW_RATIO);
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+  const [savedBrandKit, setSavedBrandKit] = useState<{
+    branding: StudioBranding;
+    logo: StudioLogo | null;
+  } | null>(null);
   const [effectCategory, setEffectCategory] = useState<string>("All");
 
   useEffect(() => {
@@ -486,17 +526,112 @@ export function CapCutStudio({
 
   useEffect(() => {
     void refreshLibrary();
-    void loadBrandKit()
-      .then((kit) => {
-        if (!kit) return;
-        setProject((prev) => ({
-          ...prev,
-          branding: { ...prev.branding, ...kit.branding },
-          logo: prev.logo ?? kit.logo,
-        }));
-      })
-      .catch(() => {});
+    let cancelled = false;
+    void Promise.all([
+      loadBrandKit().catch(() => null),
+      loadDefaultSalonLogo().catch(() => null),
+    ]).then(([kit, defaultLogo]) => {
+      if (cancelled) return;
+      if (defaultLogo) defaultLogoRef.current = defaultLogo;
+      if (kit) setSavedBrandKit(kit);
+      setProject((prev) => ({
+        ...prev,
+        branding: kit
+          ? {
+              ...prev.branding,
+              ...kit.branding,
+            }
+          : prev.branding,
+        logo: prev.logo ?? kit?.logo ?? defaultLogo ?? null,
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [refreshLibrary]);
+
+  // Load saved mobile preview/timeline split ratio
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const saved = parseFloat(localStorage.getItem(MOBILE_SPLIT_STORAGE_KEY) || "");
+      if (Number.isFinite(saved)) {
+        setMobilePreviewRatio(
+          Math.max(MIN_MOBILE_PREVIEW_RATIO, Math.min(MAX_MOBILE_PREVIEW_RATIO, saved))
+        );
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const clampMobilePreviewRatio = useCallback((rawRatio: number): number => {
+    let minR = MIN_MOBILE_PREVIEW_RATIO;
+    let maxR = MAX_MOBILE_PREVIEW_RATIO;
+    const containerH = mobileWorkspaceRef.current?.clientHeight ?? 0;
+    if (containerH > 340) {
+      // Keep preview >= 132px and bottom area (transport 40px + dock 56px + timeline >= 148px) >= 244px
+      minR = Math.max(minR, 132 / containerH);
+      maxR = Math.min(maxR, (containerH - 244) / containerH);
+      if (maxR < minR) maxR = minR;
+    }
+    return Number(Math.max(minR, Math.min(maxR, rawRatio)).toFixed(4));
+  }, []);
+
+  const persistMobilePreviewRatio = useCallback((ratio: number) => {
+    try {
+      localStorage.setItem(MOBILE_SPLIT_STORAGE_KEY, String(ratio));
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const handleMobileSplitPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      mobileSplitDragRef.current = { active: true, pointerId: e.pointerId };
+      setIsDraggingSplit(true);
+    },
+    []
+  );
+
+  const handleMobileSplitPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!mobileSplitDragRef.current?.active) return;
+      const container = mobileWorkspaceRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const nextRatio = clampMobilePreviewRatio((e.clientY - rect.top) / rect.height);
+      setMobilePreviewRatio(nextRatio);
+    },
+    [clampMobilePreviewRatio]
+  );
+
+  const handleMobileSplitPointerUp = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const drag = mobileSplitDragRef.current;
+      if (!drag?.active) return;
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      mobileSplitDragRef.current = null;
+      setIsDraggingSplit(false);
+      const container = mobileWorkspaceRef.current;
+      if (container) {
+        const rect = container.getBoundingClientRect();
+        if (rect.height > 0) {
+          const finalRatio = clampMobilePreviewRatio((e.clientY - rect.top) / rect.height);
+          setMobilePreviewRatio(finalRatio);
+          persistMobilePreviewRatio(finalRatio);
+          return;
+        }
+      }
+      persistMobilePreviewRatio(mobilePreviewRatio);
+    },
+    [clampMobilePreviewRatio, persistMobilePreviewRatio, mobilePreviewRatio]
+  );
 
   useEffect(() => {
     if (!businessName && !instagramHandle) return;
@@ -581,7 +716,9 @@ export function CapCutStudio({
   };
 
   // ── MEDIA HANDLERS ──────────────────────────────────────────────────────────
-  const handleAddMediaFiles = async (files: FileList | null) => {
+  const handleAddMediaFiles = async (files: FileList | null, explicitTargetSlotId?: string) => {
+    const targetSlotId = explicitTargetSlotId ?? pendingSlotIdRef.current ?? undefined;
+    pendingSlotIdRef.current = null;
     if (!files || files.length === 0) return;
     const loaded: StudioClip[] = [];
     let failed = 0;
@@ -593,18 +730,81 @@ export function CapCutStudio({
       }
     }
     if (loaded.length > 0) {
-      updateProject((prev) => ({
-        ...prev,
-        clips: [...prev.clips, ...loaded],
-        updatedAt: Date.now(),
-      }));
-      setSelection({ kind: "clip", id: loaded[0].id });
-      showToast("ok", `Added ${loaded.length} clip${loaded.length === 1 ? "" : "s"} to timeline.`);
+      let summary = { filledCount: 0, appendedCount: 0, firstUpdatedId: loaded[0].id };
+      let targetStartSec: number | null = null;
+      updateProject((prev) => {
+        const res = applyClipsToProjectSlots(prev, loaded, targetSlotId);
+        summary = {
+          filledCount: res.filledCount,
+          appendedCount: res.appendedCount,
+          firstUpdatedId: res.selectedClipId ?? loaded[0].id,
+        };
+        const nextTl = computeTimeline(res.project);
+        const seg = nextTl.segments.find(
+          (s) => s.kind === "clip" && res.project.clips[s.clipIndex]?.id === summary.firstUpdatedId
+        );
+        if (seg) targetStartSec = seg.startSec;
+        return res.project;
+      });
+      setSelection({ kind: "clip", id: summary.firstUpdatedId });
+      if (targetStartSec !== null) {
+        setIsPlaying(false);
+        setCurrentTime(targetStartSec);
+      }
+      if (summary.filledCount > 0 && summary.appendedCount > 0) {
+        showToast(
+          "ok",
+          `Filled ${summary.filledCount} template slot${summary.filledCount === 1 ? "" : "s"} and added ${summary.appendedCount} extra clip${summary.appendedCount === 1 ? "" : "s"}.`
+        );
+      } else if (summary.filledCount > 0) {
+        showToast(
+          "ok",
+          `Filled ${summary.filledCount} template slot${summary.filledCount === 1 ? "" : "s"} — timings & transitions kept.`
+        );
+      } else {
+        showToast("ok", `Added ${loaded.length} clip${loaded.length === 1 ? "" : "s"} to timeline.`);
+      }
     }
     if (failed > 0) {
       showToast("error", `${failed} file${failed === 1 ? "" : "s"} could not be read.`);
     }
   };
+
+  const handleFillSlotClick = useCallback((clipId: string) => {
+    pendingSlotIdRef.current = clipId;
+    mediaInputRef.current?.click();
+  }, []);
+
+  const handleFillNextEmptySlot = useCallback(() => {
+    const nextSlot = project.clips.find((c) => c.isPlaceholder);
+    if (!nextSlot) {
+      pendingSlotIdRef.current = null;
+      mediaInputRef.current?.click();
+      return;
+    }
+    const seg = timeline.segments.find(
+      (s) => s.kind === "clip" && project.clips[s.clipIndex]?.id === nextSlot.id
+    );
+    if (seg) {
+      setIsPlaying(false);
+      setCurrentTime(seg.startSec);
+    }
+    setSelection({ kind: "clip", id: nextSlot.id });
+    pendingSlotIdRef.current = nextSlot.id;
+    mediaInputRef.current?.click();
+  }, [project.clips, timeline.segments]);
+
+  const handleClearSlot = useCallback(
+    (clipId: string) => {
+      updateProject((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) => (c.id === clipId ? clearTemplateSlot(c) : c)),
+        updatedAt: Date.now(),
+      }));
+      showToast("info", "Slot cleared — tap it anytime to drop in new media.");
+    },
+    [updateProject, showToast]
+  );
 
   const handleAddOverlayFile = async (files: FileList | null) => {
     const file = files?.[0];
@@ -692,8 +892,21 @@ export function CapCutStudio({
     if (!file) return;
     try {
       const logo = await createLogoFromFile(file);
-      updateProject((prev) => ({ ...prev, logo, updatedAt: Date.now() }));
-      showToast("ok", "Brand logo uploaded.");
+      const preferredPos: LogoPosition =
+        savedBrandKit?.branding.logoPosition && savedBrandKit.branding.logoPosition !== "hidden"
+          ? savedBrandKit.branding.logoPosition
+          : "top-left";
+      updateProject((prev) => ({
+        ...prev,
+        logo,
+        branding: {
+          ...prev.branding,
+          logoPosition:
+            prev.branding.logoPosition === "hidden" ? preferredPos : prev.branding.logoPosition,
+        },
+        updatedAt: Date.now(),
+      }));
+      showToast("ok", "Brand logo uploaded — choose any corner or position below.");
     } catch {
       showToast("error", "Could not load logo image.");
     }
@@ -1162,6 +1375,16 @@ export function CapCutStudio({
             o.id === target.id ? { ...o, x, y } : o
           ),
         }));
+      } else if (target.kind === "brandCard") {
+        setProject((prev) => ({
+          ...prev,
+          branding: {
+            ...prev.branding,
+            brandCardPosition: "custom",
+            brandCardX: x,
+            brandCardY: y,
+          },
+        }));
       }
     },
     []
@@ -1427,8 +1650,168 @@ export function CapCutStudio({
         }));
         setSelection({ kind: "none" });
       }}
+      onFillOrReplaceClip={handleFillSlotClick}
+      onClearSlot={handleClearSlot}
     />
   );
+
+  const emptySlotCount = project.clips.filter((c) => c.isPlaceholder).length;
+
+  const renderBrandCardControls = () => {
+    const enabled = project.showTemplateText !== false;
+    const cardPos = project.branding.brandCardPosition ?? "bottom";
+    const isDraggingBrandCard = selection.kind === "brandCard";
+
+    return (
+      <div className="space-y-2 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div className="font-semibold text-[#16233b]">Brand Card Overlay</div>
+            <div className="text-[10px] text-[#5b6f8c]">
+              Optional salon title, subtitle &amp; booking line
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              updateProject((p) => ({ ...p, showTemplateText: checked }));
+              if (!checked && selection.kind === "brandCard") {
+                setSelection({ kind: "none" });
+              }
+            }}
+            className="h-4 w-4 accent-[#1e3a5f]"
+          />
+        </label>
+
+        {enabled && (
+          <div className="space-y-2 pt-1">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                  Card Position
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isDraggingBrandCard) {
+                      setSelection({ kind: "none" });
+                    } else {
+                      setSelection({ kind: "brandCard" });
+                      showToast("info", "Drag directly on the video preview to move the Brand Card.");
+                    }
+                  }}
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
+                    isDraggingBrandCard
+                      ? "bg-[#7c3aed] text-[#ffffff]"
+                      : "border border-[#c4b5fd] bg-[#f5f3ff] text-[#6d28d9] hover:bg-[#ede9fe]"
+                  }`}
+                >
+                  {isDraggingBrandCard ? "✓ Dragging on Video" : "✋ Drag on Video"}
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {BRAND_CARD_POSITION_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      updateProject((p) => ({
+                        ...p,
+                        branding: { ...p.branding, brandCardPosition: opt.id },
+                      }))
+                    }
+                    className={`rounded py-1 text-[10px] font-semibold transition ${
+                      opt.id === "middle" ? "col-span-3" : ""
+                    } ${
+                      cardPos === opt.id
+                        ? "bg-[#1e3a5f] text-[#ffffff]"
+                        : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {cardPos === "custom" && (
+                <div className="text-[10px] text-[#6d28d9]">
+                  Custom position ({Math.round((project.branding.brandCardX ?? 0.5) * 100)}%,{" "}
+                  {Math.round((project.branding.brandCardY ?? 0.8) * 100)}%) — pick a preset above
+                  or keep dragging on the preview.
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <input
+                type="text"
+                value={project.text.eyebrow}
+                onChange={(e) =>
+                  updateProject((p) => ({
+                    ...p,
+                    text: { ...p.text, eyebrow: e.target.value },
+                  }))
+                }
+                placeholder="Eyebrow (e.g. BE BEAUTY BAR)"
+                className={FIELD_CLS}
+              />
+              <input
+                type="text"
+                value={project.text.headline}
+                onChange={(e) =>
+                  updateProject((p) => ({
+                    ...p,
+                    text: { ...p.text, headline: e.target.value },
+                  }))
+                }
+                placeholder="Headline"
+                className={FIELD_CLS}
+              />
+              <input
+                type="text"
+                value={project.text.subheadline}
+                onChange={(e) =>
+                  updateProject((p) => ({
+                    ...p,
+                    text: { ...p.text, subheadline: e.target.value },
+                  }))
+                }
+                placeholder="Subheadline"
+                className={FIELD_CLS}
+              />
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="text"
+                  value={project.text.priceBadge}
+                  onChange={(e) =>
+                    updateProject((p) => ({
+                      ...p,
+                      text: { ...p.text, priceBadge: e.target.value },
+                    }))
+                  }
+                  placeholder="Price (e.g. £45)"
+                  className={FIELD_CLS}
+                />
+                <input
+                  type="text"
+                  value={project.text.ctaText}
+                  onChange={(e) =>
+                    updateProject((p) => ({
+                      ...p,
+                      text: { ...p.text, ctaText: e.target.value },
+                    }))
+                  }
+                  placeholder="CTA line"
+                  className={FIELD_CLS}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // ── SHARED TOOL DRAWERS ─────────────────────────────────────────────────────
   const renderToolDrawer = (activeTool: StudioToolTab) => {
@@ -1441,10 +1824,15 @@ export function CapCutStudio({
           <div className="space-y-3 p-3 text-xs text-[#16233b]">
             <button
               type="button"
-              onClick={() => mediaInputRef.current?.click()}
+              onClick={() => {
+                pendingSlotIdRef.current = null;
+                mediaInputRef.current?.click();
+              }}
               className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#fb7185] bg-gradient-to-r from-[#fff1f2] via-[#fdf2f8] to-[#f5f3ff] py-3 font-semibold text-[#be123c] hover:from-[#ffe4e6] hover:to-[#ede9fe] transition shadow-2xs"
             >
-              + Import Photos &amp; Videos
+              {emptySlotCount > 0
+                ? `+ Add Media to ${emptySlotCount} Empty Slot${emptySlotCount === 1 ? "" : "s"}`
+                : "+ Import Photos & Videos"}
             </button>
 
             <div className="grid grid-cols-2 gap-1.5">
@@ -1468,14 +1856,49 @@ export function CapCutStudio({
               <div className="rounded-xl border border-[#e9d5ff] bg-gradient-to-br from-[#faf5ff] via-[#ffffff] to-[#fff1f2] p-3.5 text-center space-y-1">
                 <p className="font-bold text-[#7e22ce]">Ready to create</p>
                 <p className="text-[11px] text-[#526580] leading-relaxed">
-                  Add photos or videos from your camera roll. Everything edits &amp; exports
-                  privately on your device with zero watermarks.
+                  Add photos or videos from your camera roll, or open Templates for a pre-timed
+                  slot timeline. Everything edits &amp; exports privately on your device.
                 </p>
               </div>
             ) : (
               <div className="space-y-1.5">
                 {project.clips.map((clip, i) => {
                   const isSel = selection.kind === "clip" && selection.id === clip.id;
+                  if (clip.isPlaceholder) {
+                    return (
+                      <div
+                        key={clip.id}
+                        onClick={() => handleFillSlotClick(clip.id)}
+                        className={`flex cursor-pointer items-center gap-2 rounded-xl border-2 border-dashed p-2 transition ${
+                          isSel
+                            ? "border-[#7c3aed] bg-[#ede9fe]"
+                            : "border-[#c4b5fd] bg-[#f5f3ff] hover:border-[#7c3aed]"
+                        }`}
+                      >
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#7c3aed] text-sm font-bold text-[#ffffff]">
+                          +
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold text-[#4c1d95]">
+                            Slot {i + 1}: {clip.slotLabel || clip.name}
+                          </div>
+                          <div className="truncate text-[10px] text-[#6d28d9]">
+                            {(clip.durationSec ?? 3).toFixed(1)}s · {clip.slotHint || "Tap to add media"}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleFillSlotClick(clip.id);
+                          }}
+                          className="rounded-lg bg-[#7c3aed] px-2.5 py-1 text-[10px] font-semibold text-[#ffffff] hover:bg-[#6d28d9]"
+                        >
+                          + Add
+                        </button>
+                      </div>
+                    );
+                  }
                   return (
                     <div
                       key={clip.id}
@@ -1486,7 +1909,7 @@ export function CapCutStudio({
                           : "border-[#dce5f2] bg-[#ffffff] hover:border-[#9eb7da]"
                       }`}
                     >
-                      {clip.kind === "image" ? (
+                      {clip.kind === "image" && clip.objectUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={clip.objectUrl}
@@ -1500,14 +1923,26 @@ export function CapCutStudio({
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-semibold text-[#16233b]">
-                          {i + 1}. {clip.name}
+                          {i + 1}. {clip.slotLabel ? `${clip.slotLabel} · ${clip.name}` : clip.name}
                         </div>
                         <div className="text-[10px] text-[#5b6f8c]">
                           {clip.kind.toUpperCase()}
+                          {clip.durationSec ? ` · ${clip.durationSec.toFixed(1)}s` : ""}
                           {clip.speed && clip.speed !== 1 ? ` · ${clip.speed}×` : ""}
                           {clip.reversed ? " · REV" : ""}
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFillSlotClick(clip.id);
+                        }}
+                        title="Replace media in this slot"
+                        className="rounded-lg border border-[#c4b5fd] bg-[#f5f3ff] px-2 py-1 text-[10px] font-semibold text-[#5b21b6] hover:bg-[#ede9fe]"
+                      >
+                        ↻
+                      </button>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1732,85 +2167,7 @@ export function CapCutStudio({
               </div>
             )}
 
-            <div className="space-y-2 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
-              <label className="flex items-center justify-between cursor-pointer">
-                <span className="font-semibold text-[#16233b]">Template Hero Text</span>
-                <input
-                  type="checkbox"
-                  checked={project.showTemplateText !== false}
-                  onChange={(e) =>
-                    updateProject((p) => ({ ...p, showTemplateText: e.target.checked }))
-                  }
-                  className="accent-[#1e3a5f]"
-                />
-              </label>
-              {project.showTemplateText !== false && (
-                <div className="space-y-1.5">
-                  <input
-                    type="text"
-                    value={project.text.eyebrow}
-                    onChange={(e) =>
-                      updateProject((p) => ({
-                        ...p,
-                        text: { ...p.text, eyebrow: e.target.value },
-                      }))
-                    }
-                    placeholder="Eyebrow (e.g. BE BEAUTY BAR)"
-                    className={FIELD_CLS}
-                  />
-                  <input
-                    type="text"
-                    value={project.text.headline}
-                    onChange={(e) =>
-                      updateProject((p) => ({
-                        ...p,
-                        text: { ...p.text, headline: e.target.value },
-                      }))
-                    }
-                    placeholder="Headline"
-                    className={FIELD_CLS}
-                  />
-                  <input
-                    type="text"
-                    value={project.text.subheadline}
-                    onChange={(e) =>
-                      updateProject((p) => ({
-                        ...p,
-                        text: { ...p.text, subheadline: e.target.value },
-                      }))
-                    }
-                    placeholder="Subheadline"
-                    className={FIELD_CLS}
-                  />
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input
-                      type="text"
-                      value={project.text.priceBadge}
-                      onChange={(e) =>
-                        updateProject((p) => ({
-                          ...p,
-                          text: { ...p.text, priceBadge: e.target.value },
-                        }))
-                      }
-                      placeholder="Price (e.g. £45)"
-                      className={FIELD_CLS}
-                    />
-                    <input
-                      type="text"
-                      value={project.text.ctaText}
-                      onChange={(e) =>
-                        updateProject((p) => ({
-                          ...p,
-                          text: { ...p.text, ctaText: e.target.value },
-                        }))
-                      }
-                      placeholder="CTA line"
-                      className={FIELD_CLS}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+            {renderBrandCardControls()}
           </div>
         );
 
@@ -2364,29 +2721,71 @@ export function CapCutStudio({
       case "templates":
         return (
           <div className="space-y-3 p-3 text-xs text-[#16233b]">
+            <p className="text-[11px] leading-relaxed text-[#526580]">
+              Pick a template to build a pre-timed timeline with transitions, text, and effects.
+              Tap any empty slot on the timeline to drop in your clips.
+            </p>
             <div className="grid grid-cols-1 gap-2">
-              {STUDIO_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() =>
-                    updateProject((p) => applyTemplateToProject(p, tpl.id as TemplateId))
-                  }
-                  className={`rounded-xl border p-2.5 text-left transition ${
-                    project.templateId === tpl.id
-                      ? "border-[#1e3a5f] bg-[#e9f2ff] ring-1 ring-[#1e3a5f]/25"
-                      : "border-[#dce5f2] bg-[#ffffff] hover:border-[#8da9cf]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#16233b]">{tpl.name}</span>
-                    <span className="rounded-full bg-[#f5ecd9] px-2 py-0.5 text-[9px] font-bold text-[#8a5d16]">
-                      {tpl.badge}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[10px] text-[#526580]">{tpl.tagline}</p>
-                </button>
-              ))}
+              {STUDIO_TEMPLATES.map((tpl) => {
+                const totalSec = getTemplateTotalDuration(tpl);
+                const isSelected = project.templateId === tpl.id && project.useManualTimeline;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => {
+                      let firstSlotId: string | null = null;
+                      let emptyCount = 0;
+                      updateProject((p) => {
+                        const next = applyTemplateTimeline(p, tpl.id as TemplateId);
+                        const firstEmpty = next.clips.find((c) => c.isPlaceholder);
+                        firstSlotId = firstEmpty?.id ?? next.clips[0]?.id ?? null;
+                        emptyCount = next.clips.filter((c) => c.isPlaceholder).length;
+                        return next;
+                      });
+                      setIsPlaying(false);
+                      setCurrentTime(0);
+                      if (firstSlotId) setSelection({ kind: "clip", id: firstSlotId });
+                      setMobileSheet("timeline");
+                      showToast(
+                        "ok",
+                        emptyCount > 0
+                          ? `"${tpl.name}" loaded (${tpl.slots.length} slots) — tap any empty slot on the timeline to add media.`
+                          : `"${tpl.name}" timeline applied with your clips.`
+                      );
+                    }}
+                    className={`rounded-xl border p-2.5 text-left transition ${
+                      isSelected
+                        ? "border-[#7c3aed] bg-[#f5f3ff] ring-1 ring-[#7c3aed]/30"
+                        : "border-[#dce5f2] bg-[#ffffff] hover:border-[#8da9cf]"
+                    }`}
+                  >
+                    <div
+                      className="mb-2 h-1.5 w-full rounded-full"
+                      style={{
+                        background: `linear-gradient(90deg, ${tpl.previewGradient[0]}, ${tpl.defaults.accentColor}, ${tpl.previewGradient[1]})`,
+                      }}
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#16233b]">{tpl.name}</span>
+                      <span className="rounded-full bg-[#f5ecd9] px-2 py-0.5 text-[9px] font-bold text-[#8a5d16]">
+                        {tpl.slots.length} slots · {totalSec.toFixed(0)}s
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10px] text-[#526580]">{tpl.tagline}</p>
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {tpl.slots.map((slot, sIdx) => (
+                        <span
+                          key={sIdx}
+                          className="rounded-md border border-[#e2e8f5] bg-[#f8fafd] px-1.5 py-0.5 text-[9px] font-medium text-[#475569]"
+                        >
+                          {sIdx + 1}. {slot.label} · {slot.durationSec.toFixed(1)}s
+                        </span>
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="space-y-1.5">
@@ -2591,53 +2990,141 @@ export function CapCutStudio({
               </div>
             </div>
 
-            <div className="space-y-2 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-[#16233b]">Salon Logo</span>
+            <div className="space-y-2.5 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-[#16233b]">Salon Logo</div>
+                  <div className="text-[10px] text-[#5b6f8c]">
+                    {project.logo
+                      ? project.branding.logoPosition === "hidden"
+                        ? "Hidden — pick any corner or position below"
+                        : `Shown at ${
+                            LOGO_POSITION_OPTIONS.find(
+                              (o) => o.id === project.branding.logoPosition
+                            )?.label ?? project.branding.logoPosition
+                          }`
+                      : "Salon logo (top-left by default)"}
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => logoInputRef.current?.click()}
-                  className="rounded-lg bg-[#1e3a5f] px-2.5 py-1 text-[10px] font-semibold text-[#ffffff]"
+                  className="shrink-0 rounded-lg bg-[#1e3a5f] px-2.5 py-1 text-[10px] font-semibold text-[#ffffff]"
                 >
                   {project.logo ? "Change" : "+ Upload PNG"}
                 </button>
               </div>
-              {project.logo && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                  Logo Placement
+                </div>
                 <div className="grid grid-cols-3 gap-1">
-                  {(["top", "bottom", "watermark", "endcard", "hidden"] as LogoPosition[]).map(
-                    (pos) => (
-                      <button
-                        key={pos}
-                        type="button"
-                        onClick={() =>
-                          updateProject((p) => ({
-                            ...p,
-                            branding: { ...p.branding, logoPosition: pos },
-                          }))
-                        }
-                        className={`rounded py-1 text-[10px] capitalize font-semibold ${
-                          project.branding.logoPosition === pos
-                            ? "bg-[#1e3a5f] text-[#ffffff]"
-                            : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e]"
-                        }`}
-                      >
-                        {pos}
-                      </button>
-                    )
-                  )}
+                  {LOGO_POSITION_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        updateProject((p) => ({
+                          ...p,
+                          branding: { ...p.branding, logoPosition: opt.id },
+                        }))
+                      }
+                      className={`rounded py-1 text-[10px] font-semibold transition ${
+                        project.branding.logoPosition === opt.id
+                          ? "bg-[#1e3a5f] text-[#ffffff]"
+                          : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {!project.logo && project.branding.logoPosition !== "hidden" && (
+                  <p className="text-[10px] text-[#8a5d16]">
+                    Upload your salon PNG above to display it in this spot.
+                  </p>
+                )}
+              </div>
+              {project.logo && project.branding.logoPosition !== "hidden" && (
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-[10px]">
+                      <span className="text-[#526580]">Size</span>
+                      <span className="font-mono font-semibold text-[#1e3a5f]">
+                        {Math.round((project.branding.logoScale || 1) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={1.8}
+                      step={0.05}
+                      value={project.branding.logoScale || 1}
+                      onChange={(e) =>
+                        updateProject((p) => ({
+                          ...p,
+                          branding: { ...p.branding, logoScale: parseFloat(e.target.value) },
+                        }))
+                      }
+                      className="h-1.5 w-full rounded-full bg-[#d8e3f2] accent-[#1e3a5f]"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-[10px]">
+                      <span className="text-[#526580]">Opacity</span>
+                      <span className="font-mono font-semibold text-[#1e3a5f]">
+                        {Math.round((project.branding.logoOpacity ?? 0.9) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={1}
+                      step={0.05}
+                      value={project.branding.logoOpacity ?? 0.9}
+                      onChange={(e) =>
+                        updateProject((p) => ({
+                          ...p,
+                          branding: { ...p.branding, logoOpacity: parseFloat(e.target.value) },
+                        }))
+                      }
+                      className="h-1.5 w-full rounded-full bg-[#d8e3f2] accent-[#1e3a5f]"
+                    />
+                  </label>
                 </div>
               )}
-              <button
-                type="button"
-                onClick={async () => {
-                  await saveBrandKit(project.branding, project.logo);
-                  showToast("ok", "Brand Kit saved as your default.");
-                }}
-                className="w-full rounded-lg border border-[#cdd9ea] bg-[#ffffff] py-1.5 text-[11px] font-semibold text-[#1e3a5f] hover:bg-[#edf3fc]"
-              >
-                Save as Default Brand Kit
-              </button>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await saveBrandKit(project.branding, project.logo);
+                    setSavedBrandKit({ branding: project.branding, logo: project.logo });
+                    showToast("ok", "Brand Kit saved as your default.");
+                  }}
+                  className="flex-1 rounded-lg border border-[#cdd9ea] bg-[#ffffff] py-1.5 text-[11px] font-semibold text-[#1e3a5f] hover:bg-[#edf3fc]"
+                >
+                  Save Brand Kit
+                </button>
+                {savedBrandKit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateProject((p) => ({
+                        ...p,
+                        branding: { ...p.branding, ...savedBrandKit.branding },
+                        logo: savedBrandKit.logo ?? p.logo,
+                      }));
+                      showToast("ok", "Applied your saved Brand Kit.");
+                    }}
+                    className="rounded-lg border border-[#c4b5fd] bg-[#f5f3ff] px-2.5 py-1.5 text-[11px] font-semibold text-[#5b21b6] hover:bg-[#ede9fe]"
+                  >
+                    Apply Kit
+                  </button>
+                )}
+              </div>
             </div>
+
+            {renderBrandCardControls()}
           </div>
         );
 
@@ -2935,6 +3422,8 @@ export function CapCutStudio({
                   onTimeChange={setCurrentTime}
                   onPlayingChange={setIsPlaying}
                   onMoveLayer={handleMoveLayerOnCanvas}
+                  onFillSlotClick={handleFillSlotClick}
+                  onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
                 />
               </div>
 
@@ -3039,14 +3528,26 @@ export function CapCutStudio({
               }}
               onSelect={handleSelectOnTimeline}
               onSelectTransitionForClip={handleSelectTransitionForClip}
-              onAddMediaClick={() => mediaInputRef.current?.click()}
+              onAddMediaClick={() => {
+                pendingSlotIdRef.current = null;
+                mediaInputRef.current?.click();
+              }}
+              onFillSlotClick={handleFillSlotClick}
+              onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
+              onFillNextEmptySlot={handleFillNextEmptySlot}
             />
           </div>
         </div>
       ) : (
-        /* ── MOBILE CAPCUT WORKSPACE (< lg): PREVIEW ALWAYS LOCKED ON TOP ──── */
-        <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-          <div className="h-[38dvh] shrink-0 bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.25),transparent_50%),radial-gradient(circle_at_85%_22%,rgba(244,114,182,0.20),transparent_50%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.20),transparent_55%)]">
+        /* ── MOBILE CAPCUT WORKSPACE (< lg): RESIZABLE PREVIEW + TIMELINE ──── */
+        <div
+          ref={mobileWorkspaceRef}
+          className="flex flex-1 min-h-0 flex-col overflow-hidden"
+        >
+          <div
+            className="shrink-0 overflow-hidden bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.25),transparent_50%),radial-gradient(circle_at_85%_22%,rgba(244,114,182,0.20),transparent_50%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.20),transparent_55%)]"
+            style={{ height: `${(mobilePreviewRatio * 100).toFixed(2)}%` }}
+          >
             <StudioCanvas
               ref={canvasHandleRef}
               project={project}
@@ -3057,11 +3558,55 @@ export function CapCutStudio({
               onTimeChange={setCurrentTime}
               onPlayingChange={setIsPlaying}
               onMoveLayer={handleMoveLayerOnCanvas}
+              onFillSlotClick={handleFillSlotClick}
+              onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
+            />
+          </div>
+
+          {/* Draggable Split Divider Handle (resize preview vs timeline on mobile) */}
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Drag to resize preview and timeline"
+            aria-valuemin={Math.round(MIN_MOBILE_PREVIEW_RATIO * 100)}
+            aria-valuemax={Math.round(MAX_MOBILE_PREVIEW_RATIO * 100)}
+            aria-valuenow={Math.round(mobilePreviewRatio * 100)}
+            tabIndex={0}
+            onPointerDown={handleMobileSplitPointerDown}
+            onPointerMove={handleMobileSplitPointerMove}
+            onPointerUp={handleMobileSplitPointerUp}
+            onPointerCancel={handleMobileSplitPointerUp}
+            onDoubleClick={() => {
+              const reset = clampMobilePreviewRatio(DEFAULT_MOBILE_PREVIEW_RATIO);
+              setMobilePreviewRatio(reset);
+              persistMobilePreviewRatio(reset);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                e.preventDefault();
+                const delta = e.key === "ArrowDown" ? 0.04 : -0.04;
+                const next = clampMobilePreviewRatio(mobilePreviewRatio + delta);
+                setMobilePreviewRatio(next);
+                persistMobilePreviewRatio(next);
+              }
+            }}
+            className={`group flex h-5 shrink-0 cursor-row-resize items-center justify-center border-t border-[#dbe4f0] touch-none select-none transition-colors ${
+              isDraggingSplit
+                ? "bg-[#ede9fe]"
+                : "bg-[#f8f9fd] hover:bg-[#eef2ff] active:bg-[#ede9fe]"
+            }`}
+          >
+            <span
+              className={`h-1 w-11 rounded-full transition-colors ${
+                isDraggingSplit
+                  ? "bg-[#7c3aed]"
+                  : "bg-[#94a3b8] group-hover:bg-[#6366f1]"
+              }`}
             />
           </div>
 
           {/* Compact Mobile Transport Bar */}
-          <div className="flex h-10 shrink-0 items-center justify-between border-y border-[#e2e7f4] bg-[#ffffff] px-2.5">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#ffffff] px-2.5">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -3129,7 +3674,13 @@ export function CapCutStudio({
                 }}
                 onSelect={(target) => setSelection(target)}
                 onSelectTransitionForClip={handleSelectTransitionForClip}
-                onAddMediaClick={() => mediaInputRef.current?.click()}
+                onAddMediaClick={() => {
+                  pendingSlotIdRef.current = null;
+                  mediaInputRef.current?.click();
+                }}
+                onFillSlotClick={handleFillSlotClick}
+                onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
+                onFillNextEmptySlot={handleFillNextEmptySlot}
               />
             ) : (
               (() => {
@@ -3254,6 +3805,27 @@ export function CapCutStudio({
             {exportCaps && (
               <div className="rounded-xl border border-[#a8e2cb] bg-[#ecfaf4] p-2.5 text-[11px] font-medium text-[#0e5a41]">
                 {exportCaps.summary}
+              </div>
+            )}
+
+            {emptySlotCount > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#fcd34d] bg-[#fffbeb] p-2.5 text-[11px] text-[#92400e]">
+                <span>
+                  <strong>
+                    {emptySlotCount} template slot{emptySlotCount === 1 ? "" : "s"}
+                  </strong>{" "}
+                  still empty. Fill them first or export as-is.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExportModal(false);
+                    handleFillNextEmptySlot();
+                  }}
+                  className="shrink-0 rounded-lg bg-[#d97706] px-2.5 py-1 text-[10px] font-semibold text-[#ffffff] hover:bg-[#b45309]"
+                >
+                  Fill Slot
+                </button>
               </div>
             )}
 
@@ -3444,12 +4016,15 @@ export function CapCutStudio({
                 <button
                   type="button"
                   onClick={() => {
-                    setProject(
-                      createDefaultProject({
-                        brandName: businessName || "Be Beauty Bar",
-                        handle: instagramHandle || "@bebeautybar",
-                      })
-                    );
+                    const fresh = createDefaultProject({
+                      brandName: businessName || "Be Beauty Bar",
+                      handle: instagramHandle || "@bebeautybar",
+                      brandingOverride: savedBrandKit?.branding,
+                    });
+                    setProject({
+                      ...fresh,
+                      logo: savedBrandKit?.logo ?? defaultLogoRef.current ?? null,
+                    });
                     setCurrentTime(0);
                     setSelection({ kind: "none" });
                     setShowLibraryModal(false);
