@@ -580,8 +580,9 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
           if (!el.paused) el.pause();
           const nowMs = performance.now();
           const lastSeekMs = lastFallbackSeekMsRef.current.get(el) ?? 0;
-          const minIntervalMs = playing ? 75 : 0;
-          if (!el.seeking && drift > (playing ? 0.06 : 0.03) && nowMs - lastSeekMs >= minIntervalMs) {
+          const minIntervalMs = playing ? (reversed ? 40 : 65) : 0;
+          const driftThreshold = playing ? (reversed ? 0.035 : 0.06) : 0.025;
+          if (!el.seeking && drift > driftThreshold && nowMs - lastSeekMs >= minIntervalMs) {
             lastFallbackSeekMsRef.current.set(el, nowMs);
             el.currentTime = clamped;
           }

@@ -4301,6 +4301,151 @@ export function CapCutStudio({
       </div>
     ) : null;
 
+  // Floating Clip Selection Action Bar (anchored directly above the timeline when a real clip is selected)
+  const QUICK_SPEED_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+  const selectedRealClip =
+    selectedClipForBar && !selectedClipForBar.isPlaceholder ? selectedClipForBar : null;
+
+  const clipSelectionActionBar = selectedRealClip ? (
+    <div
+      data-clip-action-bar="true"
+      role="toolbar"
+      aria-label="Selected clip actions"
+      className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#c7d2fe] bg-gradient-to-r from-[#eef2ff] via-[#f5f3ff] to-[#fdf2f8] px-2 py-1 text-[11px] shadow-2xs"
+    >
+      <span className="max-w-[92px] shrink-0 truncate rounded-md bg-[#ffffff]/85 px-1.5 py-0.5 text-[10px] font-bold text-[#4338ca] border border-[#c7d2fe]">
+        {selectedRealClip.slotLabel || selectedRealClip.name}
+      </span>
+      <button
+        type="button"
+        data-action-split="true"
+        onClick={handleSplitAtPlayhead}
+        title="Split clip at playhead"
+        aria-label="Split clip at playhead"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#bae6fd] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#0369a1] hover:bg-[#f0f9ff] touch-manipulation"
+      >
+        <span>✂</span>
+        <span>Split</span>
+      </button>
+      {selectedRealClip.kind === "video" && (
+        <button
+          type="button"
+          data-action-reverse="true"
+          aria-pressed={Boolean(selectedRealClip.reversed)}
+          onClick={() => {
+            const nextRev = !selectedRealClip.reversed;
+            handleUpdateClip(selectedRealClip.id, { reversed: nextRev });
+            showToast("ok", nextRev ? "Reversed clip playback (preview & export)." : "Restored forward clip playback.");
+          }}
+          title={selectedRealClip.reversed ? "Turn off reverse playback" : "Reverse clip playback"}
+          aria-label="Toggle reverse clip"
+          className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold touch-manipulation transition ${
+            selectedRealClip.reversed
+              ? "border-[#7c3aed] bg-[#7c3aed] text-[#ffffff] shadow-2xs"
+              : "border-[#ddd6fe] bg-[#ffffff] text-[#6d28d9] hover:bg-[#f5f3ff]"
+          }`}
+        >
+          <span>⇄</span>
+          <span>{selectedRealClip.reversed ? "Rev ✓" : "Reverse"}</span>
+        </button>
+      )}
+      {selectedRealClip.kind === "video" && (
+        <button
+          type="button"
+          data-action-speed="true"
+          onClick={() => {
+            const cur = selectedRealClip.speed ?? 1;
+            const idx = QUICK_SPEED_STEPS.findIndex((s) => Math.abs(s - cur) < 0.05);
+            const nextSpd = QUICK_SPEED_STEPS[(idx + 1) % QUICK_SPEED_STEPS.length];
+            handleUpdateClip(selectedRealClip.id, { speed: nextSpd });
+            showToast("ok", `Clip speed set to ${nextSpd}×.`);
+          }}
+          title="Cycle clip speed (0.5× to 2×)"
+          aria-label="Cycle clip speed"
+          className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold touch-manipulation transition ${
+            (selectedRealClip.speed ?? 1) !== 1
+              ? "border-[#4f46e5] bg-[#4f46e5] text-[#ffffff]"
+              : "border-[#c7d2fe] bg-[#ffffff] text-[#4338ca] hover:bg-[#eef2ff]"
+          }`}
+        >
+          <span>⚡</span>
+          <span>{selectedRealClip.speed ?? 1}×</span>
+        </button>
+      )}
+      {selectedRealClip.kind === "video" && (
+        <button
+          type="button"
+          data-action-mute="true"
+          aria-pressed={Boolean(selectedRealClip.muted)}
+          onClick={() => {
+            const nextMuted = !selectedRealClip.muted;
+            handleUpdateClip(selectedRealClip.id, { muted: nextMuted });
+            showToast("info", nextMuted ? "Clip audio muted." : "Clip audio unmuted.");
+          }}
+          title={selectedRealClip.muted ? "Unmute clip audio" : "Mute clip audio"}
+          aria-label={selectedRealClip.muted ? "Unmute clip" : "Mute clip"}
+          className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold touch-manipulation transition ${
+            selectedRealClip.muted
+              ? "border-[#f59e0b] bg-[#fef3c7] text-[#92400e]"
+              : "border-[#a7f3d0] bg-[#ffffff] text-[#047857] hover:bg-[#ecfdf5]"
+          }`}
+        >
+          <span>{selectedRealClip.muted ? "🔇" : "🔊"}</span>
+          <span>{selectedRealClip.muted ? "Muted" : `${Math.round((selectedRealClip.volume ?? 1) * 100)}%`}</span>
+        </button>
+      )}
+      <button
+        type="button"
+        data-action-freeze="true"
+        onClick={() => void handleFreezeFrame()}
+        title="Capture freeze frame at playhead"
+        aria-label="Freeze frame at playhead"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#a5f3fc] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#0e7490] hover:bg-[#ecfeff] touch-manipulation"
+      >
+        <span>❄</span>
+        <span>Freeze</span>
+      </button>
+      <button
+        type="button"
+        data-action-duplicate="true"
+        onClick={() => {
+          handleDuplicateClip(selectedRealClip.id);
+          showToast("ok", "Clip duplicated.");
+        }}
+        title="Duplicate clip"
+        aria-label="Duplicate clip"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#334155] hover:bg-[#f1f5f9] touch-manipulation"
+      >
+        <span>⧉</span>
+        <span>Dup</span>
+      </button>
+      <button
+        type="button"
+        data-action-delete="true"
+        onClick={() => {
+          handleDeleteClip(selectedRealClip.id);
+          showToast("info", "Clip deleted.");
+        }}
+        title="Delete clip"
+        aria-label="Delete clip"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-2 text-[11px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] touch-manipulation"
+      >
+        <span>🗑</span>
+        <span>Delete</span>
+      </button>
+      <button
+        type="button"
+        data-action-deselect="true"
+        onClick={() => setSelection({ kind: "none" })}
+        title="Deselect clip"
+        aria-label="Deselect clip"
+        className="ml-auto inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#cbd5e1] bg-[#ffffff] text-xs font-bold text-[#64748b] hover:bg-[#f1f5f9] touch-manipulation"
+      >
+        ✕
+      </button>
+    </div>
+  ) : null;
+
   return (
     <div className="studio-bright-theme fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#f4f7fc] text-[#16233b] select-none">
       {/* Hidden file inputs */}
@@ -4770,6 +4915,9 @@ export function CapCutStudio({
             </aside>
           </div>
 
+          {/* Floating Clip Selection Action Bar (Desktop) */}
+          {clipSelectionActionBar}
+
           {/* Bottom Full-Width Multi-Track Timeline */}
           <div className="h-[225px] shrink-0">
             <StudioTimeline
@@ -5007,11 +5155,14 @@ export function CapCutStudio({
 
             if (mobileSheet === "timeline") {
               return (
-                <div
-                  data-mobile-timeline-pane="true"
-                  className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]"
-                >
-                  {mobileTimelineEl}
+                <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]">
+                  {clipSelectionActionBar}
+                  <div
+                    data-mobile-timeline-pane="true"
+                    className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]"
+                  >
+                    {mobileTimelineEl}
+                  </div>
                 </div>
               );
             }
@@ -5021,6 +5172,7 @@ export function CapCutStudio({
             if (pinTimeline) {
               return (
                 <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]">
+                  {clipSelectionActionBar}
                   <div
                     data-mobile-timeline-pane="true"
                     data-pinned-timeline="true"

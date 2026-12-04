@@ -25,6 +25,7 @@ import {
   parseSrtToCaptions,
 } from "./captions";
 import { SFX_PRESETS, generateSfxWavBlob } from "./sfx";
+import { reverseFloat32SamplesInPlace } from "./audio";
 import { AUTO_EDIT_VIBES, buildAutoEditProject } from "./autoEdit";
 import {
   MAX_STACKED_EFFECTS_PER_CLIP,
@@ -690,6 +691,20 @@ assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher 
     computeAnchoredTimelineZoom({ oldZoom, targetZoom: 999, scrollLeft: 0, anchorViewportX: 100, leftGutter }).zoom,
     TIMELINE_MAX_ZOOM
   );
+}
+
+// 27. Reverse clip video timing & reversed audio samples
+{
+  const revClip = { ...makeClip("rev1", "video", 6), trimStart: 1, durationSec: 4, reversed: true };
+  const tStart = computeClipSourceVideoTime(revClip, 0, 4);
+  const tMid = computeClipSourceVideoTime(revClip, 2, 4);
+  const tEnd = computeClipSourceVideoTime(revClip, 4, 4);
+  assert.ok(tStart > tMid && tMid > tEnd, `Reversed timestamps must decrease monotonically: ${tStart} -> ${tMid} -> ${tEnd}`);
+  assert.ok(Math.abs(tStart - 5) < 0.05 && Math.abs(tEnd - 1) < 0.05);
+
+  const samples = new Float32Array([0.1, 0.2, 0.3, 0.4, 0.5]);
+  reverseFloat32SamplesInPlace(samples);
+  assert.deepEqual(Array.from(samples).map((v) => Number(v.toFixed(1))), [0.5, 0.4, 0.3, 0.2, 0.1]);
 }
 
 console.log("All Content Studio + CapCut engine unit tests passed!");

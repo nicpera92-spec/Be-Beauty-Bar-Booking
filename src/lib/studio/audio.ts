@@ -110,6 +110,45 @@ export function estimateBpmFromBuffer(buffer: AudioBuffer): number | null {
 }
 
 /**
+ * Reverses audio sample values in place (used when rendering reversed video clip audio).
+ */
+export function reverseFloat32SamplesInPlace(samples: Float32Array): Float32Array {
+  let lo = 0;
+  let hi = samples.length - 1;
+  while (lo < hi) {
+    const tmp = samples[lo];
+    samples[lo] = samples[hi];
+    samples[hi] = tmp;
+    lo++;
+    hi--;
+  }
+  return samples;
+}
+
+function createReversedClipAudioSlice(
+  ctx: OfflineAudioContext,
+  decoded: AudioBuffer,
+  offsetSec: number,
+  durSec: number
+): AudioBuffer {
+  const sr = decoded.sampleRate;
+  const startSample = Math.max(0, Math.min(decoded.length - 1, Math.floor(offsetSec * sr)));
+  const frameCount = Math.max(
+    1,
+    Math.min(decoded.length - startSample, Math.ceil(durSec * sr))
+  );
+  const reversedBuf = ctx.createBuffer(decoded.numberOfChannels, frameCount, sr);
+  for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+    const src = decoded.getChannelData(ch);
+    const dst = reversedBuf.getChannelData(ch);
+    for (let i = 0; i < frameCount; i++) {
+      dst[i] = src[startSample + frameCount - 1 - i];
+    }
+  }
+  return reversedBuf;
+}
+
+/**
  * Renders the final mixed stereo AudioBuffer (music + multi-track SFX/voiceovers + original clip audio)
  * with smooth fade-in/fade-out and speed control, ready for AAC/Opus encoding in the MP4 exporter.
  */
@@ -230,17 +269,22 @@ export async function buildMixedAudioBuffer(
       try {
         const decoded = await decodeAudioBlob(clip.blob);
         const spd = Math.max(0.25, Math.min(4, clip.speed ?? 1));
+        const offset = Math.max(0, Math.min(decoded.duration - 0.1, clip.trimStart || 0));
+        const availSource = Math.max(0.05, decoded.duration - offset);
+        const dur = Math.min(seg.durationSec * spd, availSource);
         const src = offline.createBufferSource();
-        src.buffer = decoded;
         src.playbackRate.value = spd;
         const gain = offline.createGain();
         gain.gain.setValueAtTime(clipVol, seg.startSec);
         src.connect(gain);
         gain.connect(offline.destination);
-        const offset = Math.max(0, Math.min(decoded.duration - 0.1, clip.trimStart || 0));
-        const availSource = Math.max(0.05, decoded.duration - offset);
-        const dur = Math.min(seg.durationSec * spd, availSource);
-        src.start(seg.startSec, offset, dur);
+        if (clip.reversed) {
+          src.buffer = createReversedClipAudioSlice(offline, decoded, offset, dur);
+          src.start(seg.startSec, 0, dur);
+        } else {
+          src.buffer = decoded;
+          src.start(seg.startSec, offset, dur);
+        }
         attachedSources++;
       } catch {
         // Video clip may have no audio track
