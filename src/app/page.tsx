@@ -53,13 +53,24 @@ export default function HomePage() {
         aria-hidden
       />
 
-      <div className="relative flex flex-1 flex-col items-center justify-center text-center px-6 pt-12 pb-32 sm:pt-16 sm:pb-28">
-        <h1 className="font-serif font-normal text-white leading-none text-[3.25rem] sm:text-[4.5rem] md:text-[5.25rem] tracking-[0.01em]">
+      <div className="relative flex flex-1 flex-col items-center justify-center text-center px-6 pt-5 pb-16 sm:pt-10 sm:pb-24">
+        <div className="mb-5 sm:mb-6 w-[132px] sm:w-[152px] md:w-[164px] rounded-2xl overflow-hidden bg-black border border-white/20 ring-1 ring-[#c9d0da]/20 shadow-[0_14px_38px_-12px_rgba(0,0,0,0.85)]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/studio/be-beauty-bar-logo.jpg"
+            alt="Be Beauty Bar logo"
+            width={164}
+            height={164}
+            className="block w-full h-auto object-cover"
+          />
+        </div>
+
+        <h1 className="font-serif font-normal text-white leading-none text-[3rem] sm:text-[4.25rem] md:text-[5rem] tracking-[0.01em]">
           {businessName}
         </h1>
 
         <ul
-          className="flex flex-wrap justify-center gap-x-6 gap-y-3.5 mt-9 sm:mt-10 list-none p-0 text-[11px] tracking-[0.34em] uppercase lux-muted"
+          className="flex flex-wrap justify-center gap-x-6 gap-y-3 mt-6 sm:mt-8 list-none p-0 text-[11px] tracking-[0.34em] uppercase lux-muted"
           aria-label="Services"
         >
           {displayCategories.map((category) => (
@@ -72,9 +83,9 @@ export default function HomePage() {
           ))}
         </ul>
 
-        <div className="lux-line" aria-hidden />
+        <div className="lux-line !my-6 sm:!my-8" aria-hidden />
 
-        <p className="lux-muted max-w-[430px] mx-auto leading-[1.8] mb-12 text-[15px] sm:text-base">
+        <p className="lux-muted max-w-[430px] mx-auto leading-[1.75] mb-7 sm:mb-10 text-[14.5px] sm:text-base">
           Book your appointment online. Choose your technician, choose your service, pick a date
           and time, and secure your slot with a deposit.
         </p>

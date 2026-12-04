@@ -81,11 +81,13 @@ assert.equal(STUDIO_TEMPLATES.length, 6);
 const baTemplates = STUDIO_TEMPLATES.filter((t) => t.isBeforeAfter);
 assert.equal(baTemplates.length, 2, "Expected 2 before-and-after templates");
 
-// 2. Default project builds a valid timeline even with zero clips
+// 2. Default project builds a valid timeline even with zero clips and starts on the main stage (top-left logo visible at t=0)
 const emptyProj = createDefaultProject({ brandName: "Be Beauty Bar", handle: "@bebeautybar" });
 const emptyTimeline = computeTimeline(emptyProj);
 assert.ok(emptyTimeline.totalDurationSec >= 5 && emptyTimeline.totalDurationSec <= 60);
 assert.equal(emptyTimeline.fps, 30);
+assert.equal(emptyTimeline.segments[0]?.kind, "empty", "Empty project should start on main stage at t=0 so top-left logo is visible immediately");
+assert.equal(emptyTimeline.segments[emptyTimeline.segments.length - 1]?.kind, "outro", "Outro card should appear at the end of empty timeline when enabled");
 
 // 3. Multi-clip sequencing creates non-zero clip segments + outro card
 const multiProj = {

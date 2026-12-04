@@ -614,6 +614,8 @@ export function CapCutStudio({
           ? {
               ...prev.branding,
               ...kit.branding,
+              // Keep top-left as the default logo placement for fresh sessions even if an older Brand Kit hid/moved it
+              logoPosition: "top-left",
             }
           : prev.branding,
         logo: prev.logo ?? kit?.logo ?? defaultLogo ?? null,
@@ -5090,12 +5092,26 @@ export function CapCutStudio({
                     const fresh = createDefaultProject({
                       brandName: businessName || "Be Beauty Bar",
                       handle: instagramHandle || "@bebeautybar",
-                      brandingOverride: savedBrandKit?.branding,
+                      brandingOverride: savedBrandKit?.branding
+                        ? { ...savedBrandKit.branding, logoPosition: "top-left" }
+                        : undefined,
                     });
+                    const logoToUse = savedBrandKit?.logo ?? defaultLogoRef.current ?? null;
                     setProject({
                       ...fresh,
-                      logo: savedBrandKit?.logo ?? defaultLogoRef.current ?? null,
+                      logo: logoToUse,
                     });
+                    if (!logoToUse) {
+                      void loadDefaultSalonLogo().then((fallbackLogo) => {
+                        if (!fallbackLogo) return;
+                        defaultLogoRef.current = fallbackLogo;
+                        setProject((p) => (p.logo ? p : { ...p, logo: fallbackLogo }));
+                      });
+                    }
+                    void clearStudioDraft().catch(() => {});
+                    setDraftAvailable(null);
+                    setDraftSavedAt(null);
+                    hasUserEditedRef.current = false;
                     setCurrentTime(0);
                     setSelection({ kind: "none" });
                     setShowLibraryModal(false);

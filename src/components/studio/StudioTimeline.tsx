@@ -240,6 +240,18 @@ export function StudioTimeline({
                       const left = seg.startSec * zoomPxPerSec;
                       const width = Math.max(24, seg.durationSec * zoomPxPerSec);
 
+                      if (seg.kind === "empty") {
+                        return (
+                          <div
+                            key={`empty-${segIdx}`}
+                            className="absolute top-1.5 bottom-1.5 flex items-center justify-center rounded-lg border border-dashed border-[#cbd5e1] bg-[#f8fafc] px-2 text-[10px] font-medium text-[#64748b] overflow-hidden"
+                            style={{ left, width: Math.max(24, width - 2) }}
+                          >
+                            <span className="truncate">Add photos or videos</span>
+                          </div>
+                        );
+                      }
+
                       if (seg.kind === "outro") {
                         return (
                           <div

@@ -547,8 +547,8 @@ function drawLogo(
 
     // Crisp subtle hairline border so dark-backed logos read cleanly on dark & light scenes
     drawRoundedRect(ctx, rect.x, rect.y, rect.drawW, rect.drawH, radius);
-    ctx.strokeStyle = "rgba(255,255,255,0.24)";
-    ctx.lineWidth = Math.max(1.25, 2 * s);
+    ctx.strokeStyle = "rgba(229,193,123,0.42)";
+    ctx.lineWidth = Math.max(1.5, 2.2 * s);
     ctx.stroke();
   } else {
     ctx.shadowColor = "rgba(0,0,0,0.45)";
@@ -1614,6 +1614,53 @@ function drawSingleClipSegment(
   );
 }
 
+function drawEmptyStage(
+  ctx: CanvasRenderingContext2D,
+  project: StudioProject,
+  w: number,
+  h: number
+) {
+  const s = w / 1080;
+  const bgGrad = ctx.createRadialGradient(
+    w * 0.5,
+    h * 0.42,
+    0,
+    w * 0.5,
+    h * 0.45,
+    Math.max(w, h) * 0.72
+  );
+  bgGrad.addColorStop(0, rgba(project.branding.accentColor, 0.14));
+  bgGrad.addColorStop(0.55, rgba(project.branding.backgroundColor, 0.96));
+  bgGrad.addColorStop(1, "#05070b");
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle center canvas hint so empty projects clearly show top-left logo + framing
+  const fonts = getFonts(project.branding.fontStyle);
+  const boxW = Math.min(w * 0.76, 620 * s);
+  const boxH = 190 * s;
+  const bx = (w - boxW) / 2;
+  const by = (h - boxH) / 2;
+  ctx.save();
+  ctx.setLineDash([10 * s, 10 * s]);
+  drawRoundedRect(ctx, bx, by, boxW, boxH, 28 * s);
+  ctx.strokeStyle = rgba(project.branding.accentColor, 0.34);
+  ctx.lineWidth = Math.max(1.5, 2.2 * s);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `600 ${Math.round(32 * s)}px ${fonts.display}`;
+  ctx.fillStyle = rgba(project.branding.textColor, 0.85);
+  ctx.fillText(project.branding.brandName || "Be Beauty Bar", w / 2, by + boxH * 0.38);
+
+  ctx.font = `500 ${Math.round(21 * s)}px ${fonts.body}`;
+  ctx.fillStyle = rgba(project.branding.textColor, 0.56);
+  ctx.fillText("Add photos or videos to begin", w / 2, by + boxH * 0.66);
+  ctx.restore();
+}
+
 function drawPrevSegment(
   ctx: CanvasRenderingContext2D,
   prev: TimelineSegment,
@@ -1627,6 +1674,8 @@ function drawPrevSegment(
     drawSingleClipSegment(ctx, prev, project, media, w, h, prev.durationSec, extraScale);
   } else if (prev.kind === "before-after") {
     drawBeforeAfterSegment(ctx, prev, project, media, w, h, prev.durationSec);
+  } else if (prev.kind === "empty") {
+    drawEmptyStage(ctx, project, w, h);
   }
 }
 
@@ -1852,6 +1901,8 @@ export function renderReelFrame(
       drawSingleClipSegment(ctx, active, project, media, w, h, localTime);
       ctx.restore();
     }
+  } else if (active.kind === "empty") {
+    drawEmptyStage(ctx, project, w, h);
   } else if (active.kind === "before-after") {
     drawBeforeAfterSegment(ctx, active, project, media, w, h, localTime);
   } else {

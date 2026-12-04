@@ -1245,13 +1245,32 @@ export function computeTimeline(
 
   if (clips.length === 0) {
     const total = resolveTargetDuration(project);
-    segments.push({
-      kind: "outro",
-      startSec: 0,
-      endSec: total,
-      durationSec: total,
-      transitionInSec: 0,
-    });
+    const hasOutro = project.branding.showOutroCard && total > OUTRO_DURATION_SEC + 1;
+    if (hasOutro) {
+      const stageDur = Number((total - OUTRO_DURATION_SEC).toFixed(2));
+      segments.push({
+        kind: "empty",
+        startSec: 0,
+        endSec: stageDur,
+        durationSec: stageDur,
+        transitionInSec: 0,
+      });
+      segments.push({
+        kind: "outro",
+        startSec: stageDur,
+        endSec: total,
+        durationSec: OUTRO_DURATION_SEC,
+        transitionInSec: 0.5,
+      });
+    } else {
+      segments.push({
+        kind: "empty",
+        startSec: 0,
+        endSec: total,
+        durationSec: total,
+        transitionInSec: 0,
+      });
+    }
     return { totalDurationSec: total, segments, fps };
   }
 

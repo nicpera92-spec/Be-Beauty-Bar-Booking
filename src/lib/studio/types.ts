@@ -653,6 +653,14 @@ export type TimelineSegment =
       transitionStyle?: TransitionStyle;
     }
   | {
+      kind: "empty";
+      startSec: number;
+      endSec: number;
+      durationSec: number;
+      transitionInSec: number;
+      transitionStyle?: TransitionStyle;
+    }
+  | {
       kind: "outro";
       startSec: number;
       endSec: number;

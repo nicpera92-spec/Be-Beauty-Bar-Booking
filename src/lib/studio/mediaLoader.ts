@@ -304,7 +304,7 @@ export const DEFAULT_SALON_LOGO_URL = "/studio/be-beauty-bar-logo.jpg";
 
 export async function loadDefaultSalonLogo(): Promise<StudioLogo | null> {
   try {
-    const res = await fetch(DEFAULT_SALON_LOGO_URL, { cache: "force-cache" });
+    const res = await fetch(DEFAULT_SALON_LOGO_URL, { cache: "default" });
     if (!res.ok) return null;
     const blob = await res.blob();
     const objectUrl = URL.createObjectURL(blob);
