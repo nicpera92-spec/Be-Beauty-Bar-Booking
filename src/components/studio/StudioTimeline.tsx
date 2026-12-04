@@ -28,7 +28,7 @@ interface StudioTimelineProps {
   onQuickBeatSnap?: () => void;
 }
 
-const LEFT_GUTTER = 62;
+const LEFT_GUTTER = 48;
 
 function fmtTick(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -228,46 +228,51 @@ export function StudioTimeline({
   return (
     <div className="flex h-full flex-col bg-[#f4f7fc] border-t border-[#d8e2f0]">
       {/* Slim Timeline Utility Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#dbe4f0] bg-[#ffffff] px-2.5 py-1 text-[11px] text-[#4e607c] shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-mono font-semibold text-[#16233b]">{currentTime.toFixed(1)}s</span>
-          <span className="text-[#72849e]">/ {timeline.totalDurationSec.toFixed(1)}s</span>
+      <div className="flex h-8 items-center justify-between gap-1.5 border-b border-[#dbe4f0] bg-[#ffffff] px-2 text-[11px] text-[#4e607c] shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto">
+          <span className="hidden lg:inline font-mono font-semibold text-[#16233b] whitespace-nowrap">
+            {currentTime.toFixed(1)}s
+            <span className="font-normal text-[#72849e]"> / {timeline.totalDurationSec.toFixed(1)}s</span>
+          </span>
           {emptySlotCount > 0 ? (
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1 min-w-0">
               <span className="rounded bg-[#f3e8ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#6d28d9] whitespace-nowrap">
-                {filledClipCount}/{project.clips.length} slots
+                {filledClipCount}/{project.clips.length}
               </span>
               {onFillNextEmptySlot && (
                 <button
                   type="button"
                   onClick={onFillNextEmptySlot}
-                  className="rounded-md bg-[#7c3aed] px-2 py-0.5 text-[10px] font-semibold text-[#ffffff] hover:bg-[#6d28d9] whitespace-nowrap"
+                  title="Fill next empty template slot"
+                  aria-label="Fill next empty slot"
+                  className="inline-flex h-6 items-center rounded-md bg-[#7c3aed] px-2 text-[10px] font-semibold text-[#ffffff] hover:bg-[#6d28d9] whitespace-nowrap touch-manipulation"
                 >
-                  + Fill Next
+                  + Fill
                 </button>
               )}
             </div>
           ) : (
-            <span className="hidden sm:inline rounded bg-[#eef3fa] px-1.5 py-0.5 text-[10px] font-medium text-[#3b506e]">
-              {project.clips.length} clip{project.clips.length === 1 ? "" : "s"}
+            <span className="rounded bg-[#eef3fa] px-1.5 py-0.5 text-[10px] font-medium text-[#3b506e] whitespace-nowrap">
+              {project.clips.length} {project.clips.length === 1 ? "clip" : "clips"}
             </span>
           )}
           {project.music && onQuickBeatSnap && project.clips.length > 0 && (
             <button
               type="button"
               onClick={onQuickBeatSnap}
-              className="rounded-md border border-[#f5d08a] bg-[#fff7e6] px-2 py-0.5 text-[10px] font-semibold text-[#92400e] hover:bg-[#ffefc9] whitespace-nowrap"
+              className="inline-flex h-6 items-center rounded-md border border-[#f5d08a] bg-[#fff7e6] px-1.5 text-[10px] font-semibold text-[#92400e] hover:bg-[#ffefc9] whitespace-nowrap touch-manipulation"
               title="Snap clip cuts to the detected music beats"
+              aria-label="Snap cuts to music beats"
             >
-              ♪ Beat Snap{project.music.detectedBpm ? ` · ${project.music.detectedBpm}` : ""}
+              ♪ Beats{project.music.detectedBpm ? ` ${project.music.detectedBpm}` : ""}
             </button>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => onZoomChange(Math.max(TIMELINE_MIN_ZOOM, zoomPxPerSec - 12))}
-            className="flex h-6 w-6 items-center justify-center rounded border border-[#d8e2f0] bg-[#f7faff] text-[#1e3a5f] hover:bg-[#eaf1fb]"
+            className="flex h-7 w-7 sm:h-6 sm:w-6 items-center justify-center rounded border border-[#d8e2f0] bg-[#f7faff] text-xs font-bold text-[#1e3a5f] hover:bg-[#eaf1fb] touch-manipulation"
             title="Zoom out timeline"
             aria-label="Zoom out timeline"
           >
@@ -275,14 +280,14 @@ export function StudioTimeline({
           </button>
           <span
             data-timeline-zoom-pct="true"
-            className="w-9 text-center text-[10px] font-medium text-[#526580]"
+            className="w-8 text-center text-[10px] font-mono font-medium text-[#526580]"
           >
             {Math.round((zoomPxPerSec / 56) * 100)}%
           </span>
           <button
             type="button"
             onClick={() => onZoomChange(Math.min(TIMELINE_MAX_ZOOM, zoomPxPerSec + 12))}
-            className="flex h-6 w-6 items-center justify-center rounded border border-[#d8e2f0] bg-[#f7faff] text-[#1e3a5f] hover:bg-[#eaf1fb]"
+            className="flex h-7 w-7 sm:h-6 sm:w-6 items-center justify-center rounded border border-[#d8e2f0] bg-[#f7faff] text-xs font-bold text-[#1e3a5f] hover:bg-[#eaf1fb] touch-manipulation"
             title="Zoom in timeline"
             aria-label="Zoom in timeline"
           >
@@ -307,9 +312,9 @@ export function StudioTimeline({
         )}
         <div className="relative min-h-full" style={{ width: LEFT_GUTTER + trackWidth + 80 }}>
           {/* Ruler Row */}
-          <div className="sticky top-0 z-20 flex h-6 border-b border-[#d8e2f0] bg-[#eef3fa]">
+          <div className="sticky top-0 z-20 flex h-5 border-b border-[#d8e2f0] bg-[#eef3fa]">
             <div
-              className="sticky left-0 z-30 flex items-center justify-center border-r border-[#d8e2f0] bg-[#eef3fa] text-[9px] font-semibold uppercase tracking-wider text-[#5b6f8c] shrink-0"
+              className="sticky left-0 z-30 flex items-center justify-center border-r border-[#d8e2f0] bg-[#eef3fa] text-[8px] font-semibold uppercase tracking-wider text-[#5b6f8c] shrink-0"
               style={{ width: LEFT_GUTTER }}
             >
               Time
@@ -325,7 +330,7 @@ export function StudioTimeline({
               {ticks.map((sec) => (
                 <div
                   key={sec}
-                  className="pointer-events-none absolute top-0 bottom-0 border-l border-[#cad6e8] pl-1 text-[9px] font-mono text-[#526580] leading-6"
+                  className="pointer-events-none absolute top-0 bottom-0 border-l border-[#cad6e8] pl-1 text-[9px] font-mono text-[#526580] leading-5"
                   style={{ left: sec * zoomPxPerSec }}
                 >
                   {fmtTick(sec)}
@@ -358,15 +363,15 @@ export function StudioTimeline({
             </div>
 
             {/* 1. MAIN VIDEO / PHOTO TRACK */}
-            <div className="flex min-h-[54px] items-center">
+            <div className="flex min-h-[46px] sm:min-h-[52px] items-center">
               <div
-                className="sticky left-0 z-20 flex h-[54px] flex-col items-center justify-center border-r border-[#d8e2f0] bg-[#eff6ff] text-[9px] font-bold text-[#1d4ed8] shrink-0"
+                className="sticky left-0 z-20 flex h-[46px] sm:h-[52px] flex-col items-center justify-center border-r border-[#d8e2f0] bg-[#eff6ff] text-[9px] font-bold text-[#1d4ed8] shrink-0"
                 style={{ width: LEFT_GUTTER }}
               >
                 <span>Main</span>
                 <span className="text-[8px] font-medium text-[#3b82f6]">Video</span>
               </div>
-              <div className="relative h-[54px] flex-1">
+              <div className="relative h-[46px] sm:h-[52px] flex-1">
                 {project.clips.length === 0 ? (
                   <button
                     type="button"

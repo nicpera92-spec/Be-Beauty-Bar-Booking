@@ -3135,14 +3135,14 @@ export function CapCutStudio({
               </div>
             </div>
 
-            {/* Category filter pills */}
-            <div className="flex flex-wrap gap-1">
+            {/* Category filter pills — compact horizontal scroll row */}
+            <div className="flex flex-nowrap gap-1 overflow-x-auto pb-0.5">
               {categories.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => setEffectCategory(cat.id)}
-                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold whitespace-nowrap touch-manipulation transition ${
                     effectCategory === cat.id
                       ? "bg-gradient-to-r from-[#c026d3] to-[#9333ea] text-[#ffffff] shadow-2xs"
                       : "border border-[#e9d5ff] bg-[#faf5ff] text-[#7e22ce] hover:border-[#c084fc]"
@@ -4367,7 +4367,7 @@ export function CapCutStudio({
     activeEffectsIndicatorItems.length > 0 ? (
       <div
         data-active-fx-bar="true"
-        className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-t border-[#e2e7f4] bg-[#fafbfe] px-2.5 py-1 text-[10px]"
+        className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto border-t border-[#e2e7f4] bg-[#fafbfe] px-2 py-0.5 text-[10px]"
       >
         <span className="shrink-0 font-bold uppercase tracking-wider text-[#64748b]">
           Active:
@@ -4418,10 +4418,10 @@ export function CapCutStudio({
     <div
       data-selection-play-chip="true"
       data-play-scope="selection"
-      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#c7d2fe] bg-[#eef2ff] pl-2 pr-1 py-0.5 text-[10px] font-semibold text-[#3730a3]"
+      className="inline-flex h-8 sm:h-6 shrink-0 items-center gap-0.5 rounded-full border border-[#c7d2fe] bg-[#eef2ff] pl-1.5 pr-0.5 text-[10px] font-semibold text-[#3730a3]"
     >
-      <span className="truncate max-w-[115px]" title={`Scoped to ${playbackRange.label}`}>
-        {isPlaying ? "Playing sel" : "Selection"} {playbackRange.startSec.toFixed(1)}–{playbackRange.endSec.toFixed(1)}s
+      <span className="truncate max-w-[92px] sm:max-w-[118px]" title={`Scoped to ${playbackRange.label}`}>
+        {isPlaying ? "▶" : "Sel"} {playbackRange.startSec.toFixed(1)}–{playbackRange.endSec.toFixed(1)}s
       </span>
       <button
         type="button"
@@ -4430,7 +4430,7 @@ export function CapCutStudio({
         onClick={() => setLoopSelection((v) => !v)}
         title={loopSelection ? "Loop selection ON (tap to stop at end)" : "Loop selected section"}
         aria-label={loopSelection ? "Disable selection loop" : "Loop selected section"}
-        className={`inline-flex h-5 items-center rounded-full px-1.5 text-[10px] font-bold touch-manipulation transition ${
+        className={`inline-flex h-7 w-7 sm:h-5 sm:w-5 items-center justify-center rounded-full text-[11px] sm:text-[10px] font-bold touch-manipulation transition ${
           loopSelection
             ? "bg-[#4f46e5] text-[#ffffff]"
             : "bg-[#ffffff] text-[#4338ca] hover:bg-[#e0e7ff]"
@@ -4444,7 +4444,7 @@ export function CapCutStudio({
         onClick={() => handleTogglePlay({ forceFull: true })}
         title="Play full project instead of only this selection"
         aria-label="Play full project"
-        className="inline-flex h-5 items-center rounded-full bg-[#ffffff] px-1.5 text-[10px] font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
+        className="inline-flex h-7 sm:h-5 items-center rounded-full bg-[#ffffff] px-1.5 text-[10px] font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
       >
         Full
       </button>
@@ -4457,7 +4457,7 @@ export function CapCutStudio({
       onClick={() => setPlayFullOverride(false)}
       title="Switch Play back to selected clip only"
       aria-label="Scope playback to selected clip"
-      className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-[#cbd5e1] bg-[#f8fafc] px-2 text-[10px] font-semibold text-[#475569] hover:bg-[#eef2ff] hover:text-[#4338ca] touch-manipulation"
+      className="inline-flex h-8 sm:h-6 shrink-0 items-center gap-1 rounded-full border border-[#cbd5e1] bg-[#f8fafc] px-2 text-[10px] font-semibold text-[#475569] hover:bg-[#eef2ff] hover:text-[#4338ca] touch-manipulation"
     >
       <span>Full</span>
       <span className="text-[#6366f1]">· Sel</span>
@@ -4474,9 +4474,9 @@ export function CapCutStudio({
       data-clip-action-bar="true"
       role="toolbar"
       aria-label="Selected clip actions"
-      className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#c7d2fe] bg-gradient-to-r from-[#eef2ff] via-[#f5f3ff] to-[#fdf2f8] px-2 py-1 text-[11px] shadow-2xs"
+      className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto border-t border-[#c7d2fe] bg-gradient-to-r from-[#eef2ff] via-[#f5f3ff] to-[#fdf2f8] px-1.5 py-1 text-[11px] shadow-2xs"
     >
-      <span className="max-w-[92px] shrink-0 truncate rounded-md bg-[#ffffff]/85 px-1.5 py-0.5 text-[10px] font-bold text-[#4338ca] border border-[#c7d2fe]">
+      <span className="max-w-[74px] sm:max-w-[96px] shrink-0 truncate rounded-md bg-[#ffffff]/85 px-1.5 py-0.5 text-[10px] font-bold text-[#4338ca] border border-[#c7d2fe]">
         {selectedRealClip.slotLabel || selectedRealClip.name}
       </span>
       <button
@@ -4485,7 +4485,7 @@ export function CapCutStudio({
         onClick={handleSplitAtPlayhead}
         title="Split clip at playhead"
         aria-label="Split clip at playhead"
-        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#bae6fd] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#0369a1] hover:bg-[#f0f9ff] touch-manipulation"
+        className="inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#bae6fd] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#0369a1] hover:bg-[#f0f9ff] touch-manipulation"
       >
         <span>✂</span>
         <span>Split</span>
@@ -4502,14 +4502,14 @@ export function CapCutStudio({
           }}
           title={selectedRealClip.reversed ? "Turn off reverse playback" : "Reverse clip playback"}
           aria-label="Toggle reverse clip"
-          className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold touch-manipulation transition ${
+          className={`inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-semibold touch-manipulation transition ${
             selectedRealClip.reversed
               ? "border-[#7c3aed] bg-[#7c3aed] text-[#ffffff] shadow-2xs"
               : "border-[#ddd6fe] bg-[#ffffff] text-[#6d28d9] hover:bg-[#f5f3ff]"
           }`}
         >
           <span>⇄</span>
-          <span>{selectedRealClip.reversed ? "Rev ✓" : "Reverse"}</span>
+          <span>{selectedRealClip.reversed ? "Rev ✓" : "Rev"}</span>
         </button>
       )}
       {selectedRealClip.kind === "video" && (
@@ -4525,7 +4525,7 @@ export function CapCutStudio({
           }}
           title="Cycle clip speed (0.5× to 2×)"
           aria-label="Cycle clip speed"
-          className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold touch-manipulation transition ${
+          className={`inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-semibold touch-manipulation transition ${
             (selectedRealClip.speed ?? 1) !== 1
               ? "border-[#4f46e5] bg-[#4f46e5] text-[#ffffff]"
               : "border-[#c7d2fe] bg-[#ffffff] text-[#4338ca] hover:bg-[#eef2ff]"
@@ -4547,14 +4547,16 @@ export function CapCutStudio({
           }}
           title={selectedRealClip.muted ? "Unmute clip audio" : "Mute clip audio"}
           aria-label={selectedRealClip.muted ? "Unmute clip" : "Mute clip"}
-          className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold touch-manipulation transition ${
+          className={`inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-semibold touch-manipulation transition ${
             selectedRealClip.muted
               ? "border-[#f59e0b] bg-[#fef3c7] text-[#92400e]"
               : "border-[#a7f3d0] bg-[#ffffff] text-[#047857] hover:bg-[#ecfdf5]"
           }`}
         >
           <span>{selectedRealClip.muted ? "🔇" : "🔊"}</span>
-          <span>{selectedRealClip.muted ? "Muted" : `${Math.round((selectedRealClip.volume ?? 1) * 100)}%`}</span>
+          <span className="hidden sm:inline">
+            {selectedRealClip.muted ? "Muted" : `${Math.round((selectedRealClip.volume ?? 1) * 100)}%`}
+          </span>
         </button>
       )}
       <button
@@ -4563,7 +4565,7 @@ export function CapCutStudio({
         onClick={() => void handleFreezeFrame()}
         title="Capture freeze frame at playhead"
         aria-label="Freeze frame at playhead"
-        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#a5f3fc] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#0e7490] hover:bg-[#ecfeff] touch-manipulation"
+        className="inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#a5f3fc] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#0e7490] hover:bg-[#ecfeff] touch-manipulation"
       >
         <span>❄</span>
         <span>Freeze</span>
@@ -4577,7 +4579,7 @@ export function CapCutStudio({
         }}
         title="Duplicate clip"
         aria-label="Duplicate clip"
-        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#334155] hover:bg-[#f1f5f9] touch-manipulation"
+        className="inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#334155] hover:bg-[#f1f5f9] touch-manipulation"
       >
         <span>⧉</span>
         <span>Dup</span>
@@ -4591,10 +4593,10 @@ export function CapCutStudio({
         }}
         title="Delete clip"
         aria-label="Delete clip"
-        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-2 text-[11px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] touch-manipulation"
+        className="inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-2 text-[11px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] touch-manipulation"
       >
         <span>🗑</span>
-        <span>Delete</span>
+        <span className="hidden sm:inline">Delete</span>
       </button>
       <button
         type="button"
@@ -4602,7 +4604,7 @@ export function CapCutStudio({
         onClick={() => setSelection({ kind: "none" })}
         title="Deselect clip"
         aria-label="Deselect clip"
-        className="ml-auto inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#cbd5e1] bg-[#ffffff] text-xs font-bold text-[#64748b] hover:bg-[#f1f5f9] touch-manipulation"
+        className="ml-auto inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg border border-[#cbd5e1] bg-[#ffffff] text-xs font-bold text-[#64748b] hover:bg-[#f1f5f9] touch-manipulation"
       >
         ✕
       </button>
@@ -4695,19 +4697,20 @@ export function CapCutStudio({
         }}
       />
 
-      {/* ── TOP HEADER BAR (48px) ───────────────────────────────────────────── */}
-      <header className="relative flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#e2e7f4] bg-[#ffffff] px-2 sm:px-3 shadow-2xs">
+      {/* ── COMPACT TOP HEADER BAR (44px) ───────────────────────────────────── */}
+      <header className="relative flex h-[44px] shrink-0 items-center justify-between gap-1 sm:gap-2 border-b border-[#e2e7f4] bg-[#ffffff] px-1.5 sm:px-2.5 shadow-2xs">
         {/* Subtle vibrant multi-color studio accent bar along very top edge */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-[#6366f1] via-[#ec4899] to-[#f59e0b]" />
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#6366f1] via-[#ec4899] to-[#f59e0b]" />
+        <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             onClick={handleBackToAdmin}
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#c7d2fe] bg-[#eef2ff] px-2.5 text-xs font-semibold text-[#4338ca] hover:border-[#818cf8] hover:bg-[#e0e7ff] touch-manipulation transition"
-            title="Return to Admin Dashboard"
+            className="inline-flex h-[36px] min-w-[36px] sm:h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-[#c7d2fe] bg-[#eef2ff] px-2 text-xs font-semibold text-[#4338ca] hover:border-[#818cf8] hover:bg-[#e0e7ff] touch-manipulation transition"
+            title={isPopout ? "Close Studio window" : "Return to Admin Dashboard"}
+            aria-label={isPopout ? "Back" : "Back to Admin Dashboard"}
           >
             <span>←</span>
-            <span>{isPopout ? "Back" : "Admin"}</span>
+            <span className="hidden sm:inline">{isPopout ? "Back" : "Admin"}</span>
           </button>
 
           <input
@@ -4717,34 +4720,35 @@ export function CapCutStudio({
             onChange={(e) =>
               setProject((p) => ({ ...p, name: e.target.value, updatedAt: Date.now() }))
             }
-            className="min-w-0 w-28 sm:w-44 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs sm:text-sm font-bold text-[#16233b] hover:border-[#d8e2f0] focus:border-[#8b5cf6] focus:bg-[#f5f3ff] focus:outline-none truncate"
+            className="min-w-0 w-20 min-[400px]:w-28 sm:w-44 rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs sm:text-sm font-bold text-[#16233b] hover:border-[#d8e2f0] focus:border-[#8b5cf6] focus:bg-[#f5f3ff] focus:outline-none truncate"
           />
 
           <button
             type="button"
             onClick={() => openTool("canvas")}
-            className="hidden sm:inline-flex items-center rounded-full border border-[#fde68a] bg-[#fffbeb] px-2.5 py-1 text-[11px] font-mono font-semibold text-[#b45309] hover:border-[#f59e0b] transition"
+            className="hidden sm:inline-flex items-center rounded-full border border-[#fde68a] bg-[#fffbeb] px-2 py-0.5 text-[10px] font-mono font-semibold text-[#b45309] hover:border-[#f59e0b] transition"
             title="Change Aspect Ratio & FPS"
+            aria-label="Change aspect ratio and FPS"
           >
             {project.aspectRatio ?? "9:16"} · {project.fps ?? 30}fps
           </button>
 
           {draftSavedAt && (
             <span
-              className="hidden md:inline-flex items-center gap-1 rounded-full border border-[#a7f3d0] bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-medium text-[#047857]"
+              className="hidden lg:inline-flex items-center gap-1 rounded-full border border-[#a7f3d0] bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-medium text-[#047857]"
               title="Automatically saved as a local draft on this device"
             >
-              ● Draft saved
+              ● Draft
             </span>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={handleUndo}
             disabled={undoStack.length === 0}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e2e7f4] bg-[#ffffff] text-xs font-semibold text-[#4f46e5] disabled:opacity-35 hover:bg-[#eef2ff] transition"
+            className="flex h-[36px] w-[36px] sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-[#e2e7f4] bg-[#ffffff] text-xs font-semibold text-[#4f46e5] disabled:opacity-35 hover:bg-[#eef2ff] touch-manipulation transition"
             title="Undo (Ctrl+Z)"
             aria-label="Undo"
           >
@@ -4754,7 +4758,7 @@ export function CapCutStudio({
             type="button"
             onClick={handleRedo}
             disabled={redoStack.length === 0}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e2e7f4] bg-[#ffffff] text-xs font-semibold text-[#4f46e5] disabled:opacity-35 hover:bg-[#eef2ff] transition"
+            className="flex h-[36px] w-[36px] sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-[#e2e7f4] bg-[#ffffff] text-xs font-semibold text-[#4f46e5] disabled:opacity-35 hover:bg-[#eef2ff] touch-manipulation transition"
             title="Redo (Ctrl+Shift+Z)"
             aria-label="Redo"
           >
@@ -4764,25 +4768,31 @@ export function CapCutStudio({
           <button
             type="button"
             onClick={() => setShowLibraryModal(true)}
-            className="hidden md:inline-flex h-8 items-center rounded-lg border border-[#fde68a] bg-[#fffbeb] px-2.5 text-xs font-semibold text-[#b45309] hover:bg-[#fef3c7] transition"
+            title="Open saved projects library"
+            aria-label="Saved projects library"
+            className="hidden md:inline-flex h-8 items-center gap-1 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-2 text-xs font-semibold text-[#b45309] hover:bg-[#fef3c7] transition"
           >
-            Projects ({savedProjects.length})
+            <span>📁</span>
+            <span>{savedProjects.length}</span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleSaveProject()}
             disabled={savingProject}
-            className="inline-flex h-8 items-center rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] px-2.5 text-xs font-semibold text-[#047857] hover:bg-[#d1fae5] disabled:opacity-50 transition"
+            title="Save project"
+            aria-label="Save project"
+            className="inline-flex h-[36px] min-w-[36px] sm:h-8 items-center justify-center gap-1 rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] px-2 text-xs font-semibold text-[#047857] hover:bg-[#d1fae5] disabled:opacity-50 touch-manipulation transition"
           >
-            {savingProject ? "…" : "Save"}
+            <span className="sm:hidden" aria-hidden>{savingProject ? "…" : "💾"}</span>
+            <span className="hidden sm:inline">{savingProject ? "…" : "Save"}</span>
           </button>
 
           {!isPopout && (
             <button
               type="button"
               onClick={handleOpenInNewWindow}
-              className="hidden sm:inline-flex h-8 items-center rounded-lg border border-[#ddd6fe] bg-[#f5f3ff] px-2 text-xs font-semibold text-[#6d28d9] hover:bg-[#ede9fe] transition"
+              className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#ddd6fe] bg-[#f5f3ff] text-xs font-semibold text-[#6d28d9] hover:bg-[#ede9fe] transition"
               title="Open Studio in a dedicated browser window"
               aria-label="Open Studio in new window"
             >
@@ -4796,7 +4806,7 @@ export function CapCutStudio({
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             aria-pressed={theme === "dark"}
             title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#fde68a] bg-[#fffbeb] text-[#b45309] transition hover:bg-[#fef3c7] touch-manipulation"
+            className="flex h-[36px] w-[36px] sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-[#fde68a] bg-[#fffbeb] text-[#b45309] transition hover:bg-[#fef3c7] touch-manipulation"
           >
             {theme === "dark" ? (
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -4814,7 +4824,7 @@ export function CapCutStudio({
             steps={STUDIO_TUTORIAL_STEPS}
             storageKey="studio-tutorial-seen"
             label="How to use Studio"
-            buttonClassName="h-8 w-8 rounded-lg"
+            buttonClassName="h-[36px] w-[36px] sm:h-8 sm:w-8 rounded-lg"
             idleClassName="border border-[#e2e7f4] bg-[#ffffff] text-[#4f46e5] hover:bg-[#eef2ff]"
             activeClassName="border border-[#6366f1] bg-[#6366f1] text-[#ffffff]"
           />
@@ -4822,9 +4832,11 @@ export function CapCutStudio({
           <button
             type="button"
             onClick={() => setShowExportModal(true)}
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-gradient-to-r from-[#6366f1] via-[#8b5cf6] to-[#ec4899] px-3.5 text-xs font-bold text-[#ffffff] shadow-[0_4px_12px_rgba(124,58,237,0.3)] hover:opacity-95 touch-manipulation transition"
+            title="Export final video"
+            aria-label="Export video"
+            className="inline-flex h-[36px] sm:h-8 items-center gap-1 rounded-lg bg-gradient-to-r from-[#6366f1] via-[#8b5cf6] to-[#ec4899] px-2.5 sm:px-3 text-xs font-bold text-[#ffffff] shadow-[0_3px_10px_rgba(124,58,237,0.3)] hover:opacity-95 touch-manipulation transition"
           >
-            Export
+            <span>Export</span>
           </button>
         </div>
       </header>
@@ -4889,8 +4901,11 @@ export function CapCutStudio({
                   <button
                     key={tool.id}
                     type="button"
+                    title={tool.label}
+                    aria-label={tool.label}
+                    aria-pressed={active}
                     onClick={() => setDesktopTool(tool.id)}
-                    className={`relative flex w-full flex-col items-center justify-center gap-1 rounded-xl py-1.5 transition ${
+                    className={`relative flex w-full flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 transition ${
                       active
                         ? tool.activeCls
                         : "text-[#495e7d] hover:bg-[#ffffff] hover:shadow-2xs"
@@ -5100,7 +5115,7 @@ export function CapCutStudio({
           {clipSelectionActionBar}
 
           {/* Bottom Full-Width Multi-Track Timeline */}
-          <div className="h-[225px] shrink-0">
+          <div className="h-[212px] shrink-0">
             <StudioTimeline
               project={project}
               currentTime={currentTime}
@@ -5133,11 +5148,15 @@ export function CapCutStudio({
         >
           <div
             data-mobile-preview-pane="true"
-            className="shrink-0 overflow-hidden bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.25),transparent_50%),radial-gradient(circle_at_85%_22%,rgba(244,114,182,0.20),transparent_50%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.20),transparent_55%)]"
+            className={`shrink-0 overflow-hidden bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.25),transparent_50%),radial-gradient(circle_at_85%_22%,rgba(244,114,182,0.20),transparent_50%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.20),transparent_55%)] ${
+              pinTimeline && mobileSheet !== "timeline"
+                ? "max-h-[172px] [@media(min-height:740px)]:max-h-none"
+                : ""
+            }`}
             style={{
               height: `${(
                 (pinTimeline && mobileSheet !== "timeline"
-                  ? Math.min(mobilePreviewRatio, 0.42)
+                  ? Math.min(mobilePreviewRatio, 0.36)
                   : mobilePreviewRatio) * 100
               ).toFixed(2)}%`,
             }}
@@ -5192,14 +5211,14 @@ export function CapCutStudio({
                 persistMobilePreviewRatio(next);
               }
             }}
-            className={`group flex h-5 shrink-0 cursor-row-resize items-center justify-center border-t border-[#dbe4f0] touch-none select-none transition-colors ${
+            className={`group flex h-3.5 shrink-0 cursor-row-resize items-center justify-center border-t border-[#dbe4f0] touch-none select-none transition-colors ${
               isDraggingSplit
                 ? "bg-[#ede9fe]"
                 : "bg-[#f8f9fd] hover:bg-[#eef2ff] active:bg-[#ede9fe]"
             }`}
           >
             <span
-              className={`h-1 w-11 rounded-full transition-colors ${
+              className={`h-1 w-10 rounded-full transition-colors ${
                 isDraggingSplit
                   ? "bg-[#7c3aed]"
                   : "bg-[#94a3b8] group-hover:bg-[#6366f1]"
@@ -5210,15 +5229,15 @@ export function CapCutStudio({
           {/* Active Filters & Effects Indicator Bar (Mobile) */}
           {activeIndicatorsBar}
 
-          {/* Compact Mobile Transport Bar */}
-          <div className="flex h-10 shrink-0 items-center justify-between gap-1 overflow-x-auto border-b border-[#e2e7f4] bg-[#ffffff] px-2">
-            <div className="flex shrink-0 items-center gap-1.5">
+          {/* Compact Horizontally-Scrollable Mobile Transport Bar */}
+          <div className="flex h-[44px] shrink-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto border-b border-[#e2e7f4] bg-[#ffffff] px-1.5">
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 data-play-btn="true"
                 data-play-scope={playbackRange.isScoped ? "selection" : "full"}
                 onClick={() => handleTogglePlay()}
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-xs text-[#ffffff] shadow-sm touch-manipulation ${
+                className={`flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-xs text-[#ffffff] shadow-sm touch-manipulation ${
                   playbackRange.isScoped ? "ring-2 ring-[#6366f1]/45 ring-offset-1" : ""
                 }`}
                 title={
@@ -5247,7 +5266,7 @@ export function CapCutStudio({
               {selectionPlaybackChip}
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 data-pin-timeline-btn="true"
@@ -5259,20 +5278,21 @@ export function CapCutStudio({
                     : "Pin timeline so it stays visible while using tools"
                 }
                 onClick={handleTogglePinTimeline}
-                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[10px] font-semibold touch-manipulation transition ${
+                className={`inline-flex h-[36px] min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-[10px] font-semibold touch-manipulation transition ${
                   pinTimeline
                     ? "border-[#6366f1] bg-[#6366f1] text-[#ffffff] shadow-2xs"
                     : "border-[#c7d2fe] bg-[#eef2ff] text-[#4338ca] hover:bg-[#e0e7ff]"
                 }`}
               >
                 <svg
-                  className="h-3 w-3 shrink-0"
+                  className="h-3.5 w-3.5 shrink-0"
                   viewBox="0 0 24 24"
                   fill={pinTimeline ? "currentColor" : "none"}
                   stroke="currentColor"
                   strokeWidth="2.1"
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  aria-hidden
                 >
                   <path d="M12 17v5" />
                   <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1z" />
@@ -5282,7 +5302,7 @@ export function CapCutStudio({
               <button
                 type="button"
                 onClick={handleCycleSafeZone}
-                className={`rounded-md border px-1.5 py-1 text-[10px] font-semibold touch-manipulation ${
+                className={`inline-flex h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-lg border px-1.5 text-[11px] font-semibold touch-manipulation ${
                   safeZoneMode !== "off"
                     ? "border-[#f59e0b] bg-[#fef3c7] text-[#92400e]"
                     : "border-[#fde68a] bg-[#fffbeb] text-[#b45309]"
@@ -5295,14 +5315,18 @@ export function CapCutStudio({
               <button
                 type="button"
                 onClick={handleSplitAtPlayhead}
-                className="rounded-md border border-[#bae6fd] bg-[#f0f9ff] px-2 py-1 text-[10px] font-semibold text-[#0369a1] touch-manipulation"
+                title="Split clip at playhead"
+                aria-label="Split clip at playhead"
+                className="inline-flex h-[36px] min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] px-2 text-[11px] font-semibold text-[#0369a1] touch-manipulation"
               >
-                ✂ Split
+                <span>✂</span>
+                <span className="hidden min-[410px]:inline">Split</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsMuted((m) => !m)}
-                className="rounded-md border border-[#a7f3d0] bg-[#ecfdf5] px-1.5 py-1 text-[11px] text-[#047857] touch-manipulation"
+                className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-lg border border-[#a7f3d0] bg-[#ecfdf5] text-xs text-[#047857] touch-manipulation"
+                title={isMuted ? "Unmute preview audio" : "Mute preview audio"}
                 aria-label={isMuted ? "Unmute" : "Mute"}
               >
                 {isMuted ? "🔇" : "🔊"}
@@ -5310,14 +5334,18 @@ export function CapCutStudio({
               <button
                 type="button"
                 onClick={() => setShowLibraryModal(true)}
-                className="rounded-md border border-[#fde68a] bg-[#fffbeb] px-2 py-1 text-[10px] font-semibold text-[#b45309] touch-manipulation"
+                title="Saved projects library"
+                aria-label="Saved projects library"
+                className="inline-flex h-[36px] min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-2 text-[11px] font-semibold text-[#b45309] touch-manipulation"
               >
-                Library
+                <span>📁</span>
+                <span className="hidden min-[430px]:inline">Lib</span>
               </button>
               <button
                 type="button"
                 onClick={() => setFullscreenPreview(true)}
-                className="rounded-md border border-[#ddd6fe] bg-[#f5f3ff] px-1.5 py-1 text-[11px] text-[#6d28d9] touch-manipulation"
+                className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-lg border border-[#ddd6fe] bg-[#f5f3ff] text-xs text-[#6d28d9] touch-manipulation"
+                title="Fullscreen preview"
                 aria-label="Fullscreen preview"
               >
                 ⛶
@@ -5374,7 +5402,7 @@ export function CapCutStudio({
                   <div
                     data-mobile-timeline-pane="true"
                     data-pinned-timeline="true"
-                    className="h-[144px] shrink-0 overflow-hidden border-b border-[#dbe4f0]"
+                    className="h-[108px] [@media(min-height:740px)]:h-[136px] shrink-0 overflow-hidden border-b border-[#dbe4f0]"
                   >
                     {mobileTimelineEl}
                   </div>
@@ -5382,8 +5410,8 @@ export function CapCutStudio({
                     data-pinned-drawer="true"
                     className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]"
                   >
-                    <div className="flex h-8 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#f8f9fd] px-2.5">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#16233b]">
+                    <div className="flex h-7 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#f8f9fd] px-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#16233b]">
                         <span
                           className={`inline-flex h-4 w-4 items-center justify-center rounded text-[9px] ${
                             activeMeta?.headerBadgeCls ?? "bg-[#ede9fe] text-[#6d28d9]"
@@ -5398,9 +5426,9 @@ export function CapCutStudio({
                         onClick={() => setMobileSheet("timeline")}
                         aria-label="Close tool drawer"
                         title="Close tool drawer"
-                        className="rounded-md border border-[#d8e2f0] bg-[#ffffff] px-2 py-0.5 text-[10px] font-semibold text-[#475569] hover:bg-[#f1f5f9]"
+                        className="inline-flex h-6 min-w-[28px] items-center justify-center rounded border border-[#d8e2f0] bg-[#ffffff] px-1.5 text-[10px] font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
                       >
-                        ✕ Close
+                        ✕
                       </button>
                     </div>
                     <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#ffffff]">
@@ -5414,15 +5442,18 @@ export function CapCutStudio({
             return (
               <div className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]">
                 <div className="flex h-full flex-col">
-                  <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#f8f9fd] px-3">
+                  <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#f8f9fd] px-2">
                     <button
                       type="button"
                       onClick={() => setMobileSheet("timeline")}
-                      className="text-xs font-semibold text-[#4f46e5]"
+                      title="Back to timeline"
+                      aria-label="Back to timeline"
+                      className="inline-flex h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-[#4f46e5] hover:bg-[#eef2ff] touch-manipulation"
                     >
-                      ← Timeline
+                      <span>←</span>
+                      <span>Timeline</span>
                     </button>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#16233b]">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#16233b]">
                       <span
                         className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] ${
                           activeMeta?.headerBadgeCls ?? "bg-[#ede9fe] text-[#6d28d9]"
@@ -5437,7 +5468,7 @@ export function CapCutStudio({
                       onClick={() => setMobileSheet("timeline")}
                       aria-label="Close panel"
                       title="Close panel"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#d6def0] bg-[#ffffff] text-xs font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#d6def0] bg-[#ffffff] text-xs font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
                     >
                       ✕
                     </button>
@@ -5450,8 +5481,11 @@ export function CapCutStudio({
             );
           })()}
 
-          {/* Bottom CapCut Icon Dock */}
-          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#e2e7f4] bg-[#f8f9fd] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+          {/* Compact Bottom CapCut Icon Dock */}
+          <nav
+            aria-label="Studio tools"
+            className="flex shrink-0 flex-nowrap items-center gap-0.5 overflow-x-auto border-t border-[#e2e7f4] bg-[#f8f9fd] px-1 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+          >
             {DOCK_TOOLS.map((tool) => {
               const active = mobileSheet === tool.id;
               const badgeCount =
@@ -5464,17 +5498,20 @@ export function CapCutStudio({
                 <button
                   key={tool.id}
                   type="button"
+                  title={tool.label}
+                  aria-label={tool.label}
+                  aria-pressed={active}
                   onClick={() => openTool(tool.id)}
-                  className={`relative flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 touch-manipulation transition ${
+                  className={`relative flex min-w-[48px] min-h-[40px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 touch-manipulation transition ${
                     active
-                      ? `${tool.activeCls} font-semibold`
+                      ? `${tool.activeCls} font-semibold shadow-2xs`
                       : "text-[#425878] hover:bg-[#ffffff]"
                   }`}
                 >
                   {badgeCount > 0 && (
                     <span
                       data-dock-badge={tool.id}
-                      className={`absolute right-1.5 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-[#ffffff] shadow-2xs ${
+                      className={`absolute right-1 top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 text-[8px] font-bold text-[#ffffff] shadow-2xs ${
                         tool.id === "filters" ? "bg-[#ea580c]" : "bg-[#c026d3]"
                       }`}
                     >
@@ -5482,13 +5519,13 @@ export function CapCutStudio({
                     </span>
                   )}
                   <span
-                    className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs leading-none ${
+                    className={`flex h-5 w-5 items-center justify-center rounded-md text-[11px] leading-none ${
                       active ? "bg-[#ffffff]/20 text-[#ffffff]" : tool.iconPillCls
                     }`}
                   >
                     {tool.icon}
                   </span>
-                  <span className="text-[10px] font-medium leading-tight whitespace-nowrap">
+                  <span className="text-[9.5px] font-medium leading-none whitespace-nowrap">
                     {tool.label}
                   </span>
                 </button>
