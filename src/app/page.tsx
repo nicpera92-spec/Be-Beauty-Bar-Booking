@@ -54,14 +54,24 @@ export default function HomePage() {
       />
 
       <div className="relative flex flex-1 flex-col items-center justify-center text-center px-6 pt-5 pb-16 sm:pt-10 sm:pb-24">
-        <div className="mb-5 sm:mb-6 w-[132px] sm:w-[152px] md:w-[164px] rounded-2xl overflow-hidden bg-black border border-white/20 ring-1 ring-[#c9d0da]/20 shadow-[0_14px_38px_-12px_rgba(0,0,0,0.85)]">
+        <div className="relative mb-4 sm:mb-5 w-[80px] sm:w-[92px] md:w-[100px] aspect-square flex items-center justify-center">
+          <div
+            className="pointer-events-none absolute -inset-3 rounded-full bg-white/[0.06] blur-xl"
+            aria-hidden
+          />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/studio/be-beauty-bar-logo.jpg"
             alt="Be Beauty Bar logo"
-            width={164}
-            height={164}
-            className="block w-full h-auto object-cover"
+            width={100}
+            height={100}
+            className="relative block w-full h-full object-cover rounded-full"
+            style={{
+              WebkitMaskImage:
+                "radial-gradient(closest-side, #000 64%, rgba(0,0,0,0.72) 80%, rgba(0,0,0,0.18) 93%, transparent 100%)",
+              maskImage:
+                "radial-gradient(closest-side, #000 64%, rgba(0,0,0,0.72) 80%, rgba(0,0,0,0.18) 93%, transparent 100%)",
+            }}
           />
         </div>
 
