@@ -3,11 +3,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { extractAudioFromVideoClip } from "@/lib/studio/audio";
+import { AUTO_EDIT_VIBES, buildAutoEditProject, getAutoEditVibe } from "@/lib/studio/autoEdit";
+import { snapClipsToBeats } from "@/lib/studio/beatSync";
+import {
+  CAPTION_TONES,
+  SALON_SERVICE_CATEGORIES,
+  extractLocationFromAddress,
+  generateSalonSocialPack,
+  inferServiceCategory,
+  type CaptionToneId,
+  type SalonServiceCategoryId,
+} from "@/lib/studio/captionHelper";
 import {
   autoTimeScriptToCaptions,
   exportCaptionsToSrt,
   parseSrtToCaptions,
 } from "@/lib/studio/captions";
+import {
+  PLATFORM_EXPORT_PRESETS,
+  getPlatformExportPreset,
+  prepareProjectForExport,
+} from "@/lib/studio/exportPresets";
 import {
   detectExportCapabilities,
   exportReelVideo,
@@ -21,15 +37,20 @@ import {
   createOverlayFromFile,
   loadDefaultSalonLogo,
 } from "@/lib/studio/mediaLoader";
+import { normalizeBookingUrlForQr } from "@/lib/studio/qrCode";
 import { SFX_PRESETS, createSfxAudioClip, generateSfxWavBlob } from "@/lib/studio/sfx";
+import { SAFE_ZONE_GUIDES } from "@/lib/studio/smartReframe";
 import {
+  clearStudioDraft,
   deleteSavedProject,
   deleteTemplatePreset,
   listSavedProjects,
   listTemplatePresets,
   loadBrandKit,
   loadSavedProject,
+  loadStudioDraft,
   saveBrandKit,
+  saveStudioDraft,
   saveStudioProject,
   saveTemplatePreset,
   type SavedProjectSummary,
@@ -38,7 +59,9 @@ import {
   LUXURY_PALETTES,
   STUDIO_TEMPLATES,
   applyClipsToProjectSlots,
+  applyCustomTemplatePreset,
   applyTemplateTimeline,
+  buildCustomTemplatePresetFromProject,
   clearTemplateSlot,
   computeTimeline,
   createDefaultProject,
@@ -48,6 +71,7 @@ import {
 } from "@/lib/studio/templates";
 import type {
   AspectRatio,
+  AutoEditVibeId,
   BrandCardPosition,
   CanvasBgMode,
   ColorAdjustments,
@@ -58,6 +82,8 @@ import type {
   ExportResult,
   LogoPosition,
   MotionIntensity,
+  PlatformExportPresetId,
+  SafeZoneMode,
   SelectionTarget,
   SfxPresetId,
   StudioAudioClip,
@@ -90,28 +116,30 @@ import { StudioTimeline } from "./StudioTimeline";
 const STUDIO_TUTORIAL_STEPS: TutorialStep[] = [
   {
     title: "Welcome to Studio",
-    body: "Start with a clean video or pick a Template for a ready-made timeline with pre-timed slots, transitions, and text.",
+    body: "Use One-Tap Auto-Edit in Templates to turn raw photos & clips into a finished salon Reel, or load a pre-timed template with slots.",
     tip: "On phone, drag the divider handle between the video and timeline to resize them.",
   },
   {
-    title: "1. Add clips or fill a template",
-    body: "Open Templates to load timed placeholder slots, then tap any empty slot to add photos or videos — or open Media to build from scratch.",
+    title: "1. Auto-Edit, Templates & My Templates",
+    body: "In Templates, pick a vibe + clips for an instant editable montage, tap empty slots to fill them, or tap Save as My Template to reuse your favourite layout.",
   },
   {
-    title: "2. Trim and arrange",
-    body: "Tap any clip or slot on the timeline, then use Edit to split, resize, replace media, or change transitions between cuts.",
-    tip: "Made a mistake? Undo is the arrow at the top.",
+    title: "2. Beat-Sync & Smart Reframe",
+    body: "Upload music in Audio and tap Snap Cuts to Beat so cuts land on the rhythm. Use Ratio > Smart Reframe or Edit > Auto-Focus to keep faces & nails framed, with Safe-Zone guides for Instagram and TikTok.",
+    tip: "Made a mistake? Undo is the arrow at the top, and drafts autosave automatically.",
   },
   {
-    title: "3. Style, brand & sound",
-    body: "Use Filters & Effects for look, Brand for optional corner logos or a movable Brand Card, and Text/Audio for titles & music.",
+    title: "3. Brand, Logo & Booking QR Card",
+    body: "In Brand, place your salon logo in any corner, toggle the movable Brand Card, and include a Booking End Card with an auto-generated scannable QR code.",
   },
   {
-    title: "4. Export and post",
-    body: "Tap Export, then Start Export. When it's ready, use Post to Instagram or Download to save the video.",
-    tip: "Tap Save often. Your projects are listed under Projects.",
+    title: "4. Platform Export & Caption Helper",
+    body: "Tap Export, choose a one-tap preset (IG Reels, Story, 4:5 Feed, TikTok, or 1:1), generate a local salon caption with hashtags & CTA, then post or download.",
+    tip: "Your work autosaves as a local draft, and you can save named versions under Projects.",
   },
 ];
+
+const SAFE_ZONE_CYCLE: SafeZoneMode[] = ["off", "ig-reels", "ig-story", "tiktok", "ig-feed"];
 
 const MOBILE_SPLIT_STORAGE_KEY = "studio-mobile-preview-ratio";
 const DEFAULT_MOBILE_PREVIEW_RATIO = 0.38;
@@ -350,17 +378,20 @@ interface CapCutStudioProps {
   services: StudioServiceOption[];
   businessName?: string;
   instagramHandle?: string;
+  businessAddress?: string;
 }
 
 export function CapCutStudio({
   services,
   businessName,
   instagramHandle,
+  businessAddress,
 }: CapCutStudioProps) {
   const router = useRouter();
   const { theme, toggleTheme } = useStudioTheme();
   const canvasHandleRef = useRef<StudioCanvasHandle | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const autoEditInputRef = useRef<HTMLInputElement | null>(null);
   const overlayInputRef = useRef<HTMLInputElement | null>(null);
   const stickerImgInputRef = useRef<HTMLInputElement | null>(null);
   const musicInputRef = useRef<HTMLInputElement | null>(null);
@@ -386,6 +417,7 @@ export function CapCutStudio({
 
   const updateProject = useCallback(
     (updater: (prev: StudioProject) => StudioProject, recordHistory = true) => {
+      hasUserEditedRef.current = true;
       setProject((prev) => {
         const next = updater(prev);
         if (next === prev) return prev;
@@ -466,6 +498,37 @@ export function CapCutStudio({
   const [savedPresets, setSavedPresets] = useState<StudioTemplatePreset[]>([]);
   const [savingProject, setSavingProject] = useState(false);
   const [presetNameInput, setPresetNameInput] = useState("");
+  const [draftAvailable, setDraftAvailable] = useState<StudioProject | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const draftCheckDoneRef = useRef(false);
+  const hasUserEditedRef = useRef(false);
+
+  // One-Tap Auto-Edit
+  const [autoEditVibe, setAutoEditVibe] = useState<AutoEditVibeId>("luxury-glow");
+  const [autoEditServiceId, setAutoEditServiceId] = useState<string>("");
+  const [autoEditAddText, setAutoEditAddText] = useState<boolean>(true);
+  const [autoEditAddEffect, setAutoEditAddEffect] = useState<boolean>(true);
+  const [autoEditAddOutroQr, setAutoEditAddOutroQr] = useState<boolean>(true);
+
+  // Beat-Sync, Smart Reframe & Safe Zones
+  const [beatsPerCut, setBeatsPerCut] = useState<2 | 4 | 8>(4);
+  const [safeZoneMode, setSafeZoneMode] = useState<SafeZoneMode>("off");
+  const [pickingFocalClipId, setPickingFocalClipId] = useState<string | null>(null);
+  const [isAutoReframing, setIsAutoReframing] = useState(false);
+
+  // Platform Export Presets & Salon Caption Helper
+  const [selectedExportPreset, setSelectedExportPreset] =
+    useState<PlatformExportPresetId>("ig-reels");
+  const [captionCategory, setCaptionCategory] = useState<SalonServiceCategoryId>("nails");
+  const [captionTone, setCaptionTone] = useState<CaptionToneId>("luxury");
+  const [captionVariant, setCaptionVariant] = useState<number>(0);
+  const [captionLocation, setCaptionLocation] = useState<string>(() =>
+    extractLocationFromAddress(businessAddress)
+  );
+  const [captionNote, setCaptionNote] = useState<string>("");
+  const [captionIncludeHashtags, setCaptionIncludeHashtags] = useState<boolean>(true);
+  const [captionIncludeCta, setCaptionIncludeCta] = useState<boolean>(true);
+  const [captionCopied, setCaptionCopied] = useState<boolean>(false);
 
   // Voiceover recording
   const [isRecordingVo, setIsRecordingVo] = useState(false);
@@ -483,6 +546,7 @@ export function CapCutStudio({
   // Export state
   const [exportRes, setExportRes] = useState<ExportResolution>("1080p");
   const [exportQuality, setExportQuality] = useState<ExportQuality>("high");
+  const [exportWithoutMusic, setExportWithoutMusic] = useState(false);
   const [exportCaps, setExportCaps] = useState<ExportCapabilities | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
@@ -530,10 +594,20 @@ export function CapCutStudio({
     void Promise.all([
       loadBrandKit().catch(() => null),
       loadDefaultSalonLogo().catch(() => null),
-    ]).then(([kit, defaultLogo]) => {
+      loadStudioDraft().catch(() => null),
+    ]).then(([kit, defaultLogo, existingDraft]) => {
       if (cancelled) return;
       if (defaultLogo) defaultLogoRef.current = defaultLogo;
       if (kit) setSavedBrandKit(kit);
+      if (
+        existingDraft?.project &&
+        (existingDraft.project.clips.length > 0 ||
+          (existingDraft.project.textLayers?.length ?? 0) > 0 ||
+          Boolean(existingDraft.project.music))
+      ) {
+        setDraftAvailable(existingDraft.project);
+      }
+      draftCheckDoneRef.current = true;
       setProject((prev) => ({
         ...prev,
         branding: kit
@@ -549,6 +623,38 @@ export function CapCutStudio({
       cancelled = true;
     };
   }, [refreshLibrary]);
+
+  // Sync salon location from business address when available
+  useEffect(() => {
+    if (!businessAddress) return;
+    setCaptionLocation(extractLocationFromAddress(businessAddress));
+  }, [businessAddress]);
+
+  // Silent debounced draft autosave in IndexedDB once the owner edits
+  useEffect(() => {
+    if (!draftCheckDoneRef.current || !hasUserEditedRef.current || draftAvailable) return;
+    const hasContent =
+      project.clips.length > 0 ||
+      (project.textLayers?.length ?? 0) > 0 ||
+      Boolean(project.music) ||
+      (project.audioTracks?.length ?? 0) > 0 ||
+      (project.overlays?.length ?? 0) > 0;
+    if (!hasContent) return;
+
+    const timer = window.setTimeout(() => {
+      void saveStudioDraft(project)
+        .then(() => setDraftSavedAt(Date.now()))
+        .catch(() => {});
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [project, draftAvailable]);
+
+  // Clear focal-point pick mode when selecting something else
+  useEffect(() => {
+    if (pickingFocalClipId && (selection.kind !== "clip" || selection.id !== pickingFocalClipId)) {
+      setPickingFocalClipId(null);
+    }
+  }, [selection, pickingFocalClipId]);
 
   // Load saved mobile preview/timeline split ratio
   useEffect(() => {
@@ -1390,6 +1496,210 @@ export function CapCutStudio({
     []
   );
 
+  // ── SMART STUDIO TOOLS: AUTO-EDIT, BEAT-SYNC, SMART REFRAME, SAFE ZONES ─────
+  const handleRunAutoEdit = async (files?: FileList | null) => {
+    let sourceClips: StudioClip[] = [];
+    if (files && files.length > 0) {
+      let failed = 0;
+      for (const file of Array.from(files)) {
+        try {
+          sourceClips.push(await createClipFromFile(file));
+        } catch {
+          failed++;
+        }
+      }
+      if (failed > 0) {
+        showToast("error", `${failed} file${failed === 1 ? "" : "s"} could not be read.`);
+      }
+    } else {
+      sourceClips = project.clips.filter((c) => !c.isPlaceholder);
+      if (sourceClips.length === 0) {
+        autoEditInputRef.current?.click();
+        return;
+      }
+    }
+    if (sourceClips.length === 0) return;
+
+    const svc = services.find((s) => s.id === autoEditServiceId) ?? null;
+    const vibe = getAutoEditVibe(autoEditVibe);
+    let firstClipId: string | null = null;
+    updateProject((prev) => {
+      const res = buildAutoEditProject(prev, {
+        vibeId: autoEditVibe,
+        clips: sourceClips,
+        service: svc,
+        includeText: autoEditAddText,
+        includeEffect: autoEditAddEffect,
+        includeOutroQr: autoEditAddOutroQr,
+        snapToMusicBeat: Boolean(prev.music),
+      });
+      firstClipId = res.project.clips[0]?.id ?? null;
+      return res.project;
+    });
+    if (svc) {
+      setCaptionCategory(inferServiceCategory(svc));
+    }
+    setIsPlaying(false);
+    setCurrentTime(0);
+    if (firstClipId) setSelection({ kind: "clip", id: firstClipId });
+    setMobileSheet("timeline");
+    showToast(
+      "ok",
+      `Auto-Edit built "${vibe.name}" with ${sourceClips.length} clip${sourceClips.length === 1 ? "" : "s"}!`
+    );
+  };
+
+  const handleSnapToBeats = useCallback(
+    (overrideBeats?: 2 | 4 | 8) => {
+      if (!project.music) {
+        showToast("info", "Upload a music track in Audio first to sync cuts to the beat.");
+        return;
+      }
+      const cadence = overrideBeats ?? beatsPerCut;
+      const res = snapClipsToBeats(project, cadence);
+      if (!res) {
+        showToast("info", "Add at least one clip to snap cuts to the beat.");
+        return;
+      }
+      updateProject(() => res.project);
+      showToast(
+        "ok",
+        `Snapped ${res.snappedCount} cut${res.snappedCount === 1 ? "" : "s"} to ${cadence}-beat rhythm (${res.bpm} BPM).`
+      );
+    },
+    [project, beatsPerCut, updateProject, showToast]
+  );
+
+  const handleAutoFocusClip = useCallback(
+    async (clipId: string) => {
+      const res = await canvasHandleRef.current?.detectFocalForClip(clipId);
+      if (!res) {
+        showToast("info", "Wait a moment for the clip to finish loading, then tap Auto-Focus again.");
+        return;
+      }
+      handleUpdateClip(clipId, {
+        focalX: res.focalX,
+        focalY: res.focalY,
+        focalSource: res.source,
+      });
+      showToast(
+        "ok",
+        res.source === "auto-face"
+          ? "Face detected & framed cleanly!"
+          : "Subject auto-focused for this frame."
+      );
+    },
+    [handleUpdateClip, showToast]
+  );
+
+  const handleSmartReframeAll = useCallback(async () => {
+    const filled = project.clips.filter((c) => !c.isPlaceholder);
+    if (filled.length === 0) {
+      showToast("info", "Add photos or videos first to run Smart Reframe.");
+      return;
+    }
+    setIsAutoReframing(true);
+    try {
+      const updates = new Map<
+        string,
+        { focalX: number; focalY: number; focalSource: "auto-face" | "auto-saliency" }
+      >();
+      let faceCount = 0;
+      for (const clip of filled) {
+        const res = await canvasHandleRef.current?.detectFocalForClip(clip.id);
+        if (res) {
+          updates.set(clip.id, {
+            focalX: res.focalX,
+            focalY: res.focalY,
+            focalSource: res.source,
+          });
+          if (res.source === "auto-face") faceCount++;
+        }
+      }
+      if (updates.size === 0) {
+        showToast("info", "Clips are still loading — try Smart Reframe again in a second.");
+        return;
+      }
+      updateProject((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) => {
+          const hit = updates.get(c.id);
+          return hit ? { ...c, ...hit } : c;
+        }),
+        updatedAt: Date.now(),
+      }));
+      showToast(
+        "ok",
+        faceCount > 0
+          ? `Smart Reframed ${updates.size} clip${updates.size === 1 ? "" : "s"} (${faceCount} face-centered).`
+          : `Smart Reframed ${updates.size} clip${updates.size === 1 ? "" : "s"} around the main subject.`
+      );
+    } finally {
+      setIsAutoReframing(false);
+    }
+  }, [project.clips, updateProject, showToast]);
+
+  const handlePickFocalPoint = useCallback((clipId: string, focalX: number, focalY: number) => {
+    hasUserEditedRef.current = true;
+    setProject((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) =>
+        c.id === clipId ? { ...c, focalX, focalY, focalSource: "manual" } : c
+      ),
+      updatedAt: Date.now(),
+    }));
+  }, []);
+
+  const handleTogglePickFocal = useCallback(
+    (clipId: string) => {
+      setPickingFocalClipId((cur) => {
+        const next = cur === clipId ? null : clipId;
+        if (next) {
+          const seg = timeline.segments.find(
+            (s) => s.kind === "clip" && project.clips[s.clipIndex]?.id === clipId
+          );
+          if (seg) {
+            setIsPlaying(false);
+            setCurrentTime(seg.startSec + Math.min(0.4, seg.durationSec * 0.25));
+          }
+          showToast("info", "Tap or drag on the video preview to set the focus point.");
+        }
+        return next;
+      });
+    },
+    [timeline.segments, project.clips, showToast]
+  );
+
+  const handleCycleSafeZone = useCallback(() => {
+    setSafeZoneMode((cur) => {
+      const idx = SAFE_ZONE_CYCLE.indexOf(cur);
+      const next = SAFE_ZONE_CYCLE[(idx + 1) % SAFE_ZONE_CYCLE.length];
+      showToast(
+        "info",
+        next === "off"
+          ? "Safe-zone guide hidden."
+          : `${SAFE_ZONE_GUIDES[next].label} safe-zone guide on (preview only).`
+      );
+      return next;
+    });
+  }, [showToast]);
+
+  const handleJumpToOutro = useCallback(() => {
+    if (!project.branding.showOutroCard) {
+      updateProject((p) => ({
+        ...p,
+        branding: { ...p.branding, showOutroCard: true },
+      }));
+    }
+    const outroSeg = timeline.segments.find((s) => s.kind === "outro");
+    setIsPlaying(false);
+    setCurrentTime(
+      outroSeg
+        ? outroSeg.startSec + Math.min(1.1, outroSeg.durationSec * 0.55)
+        : Math.max(0, timeline.totalDurationSec - 0.8)
+    );
+  }, [project.branding.showOutroCard, timeline.segments, timeline.totalDurationSec, updateProject]);
+
   // ── SAVE / LOAD / PRESETS / EXPORT ──────────────────────────────────────────
   const handleSaveProject = async () => {
     setSavingProject(true);
@@ -1409,6 +1719,7 @@ export function CapCutStudio({
       const loaded = await loadSavedProject(id);
       if (!loaded) return;
       setProject(loaded);
+      setDraftAvailable(null);
       setCurrentTime(0);
       setIsPlaying(false);
       setSelection({ kind: "none" });
@@ -1419,26 +1730,59 @@ export function CapCutStudio({
     }
   };
 
-  const handleSavePreset = async () => {
-    const name = presetNameInput.trim();
-    if (!name) return;
-    const preset: StudioTemplatePreset = {
-      id: `preset-${Date.now().toString(36)}`,
-      name,
-      createdAt: Date.now(),
-      templateId: project.templateId,
-      transition: project.transition,
-      motionIntensity: project.motionIntensity,
-      colorGrade: project.colorGrade,
-      timingMode: project.timingMode,
-      durationSec: project.durationSec,
-      text: project.text,
-      branding: project.branding,
-    };
+  const handleResumeDraft = () => {
+    if (!draftAvailable) return;
+    setProject(draftAvailable);
+    setDraftAvailable(null);
+    hasUserEditedRef.current = true;
+    setCurrentTime(0);
+    setIsPlaying(false);
+    setSelection({ kind: "none" });
+    showToast("ok", `Resumed your unsaved draft "${draftAvailable.name}".`);
+  };
+
+  const handleDismissDraft = async () => {
+    setDraftAvailable(null);
+    await clearStudioDraft().catch(() => {});
+  };
+
+  const handleSavePreset = async (explicitName?: string) => {
+    const name = (explicitName ?? presetNameInput).trim() || `${project.name || "Salon"} Template`;
+    const preset = buildCustomTemplatePresetFromProject(project, name);
     await saveTemplatePreset(preset);
     setPresetNameInput("");
     await refreshLibrary();
-    showToast("ok", `Saved preset "${name}".`);
+    showToast("ok", `Saved "${name}" to My Templates!`);
+  };
+
+  const handleApplyCustomTemplate = (pr: StudioTemplatePreset) => {
+    let firstSlotId: string | null = null;
+    updateProject((prev) => {
+      const next = applyCustomTemplatePreset(prev, pr);
+      const firstEmpty = next.clips.find((c) => c.isPlaceholder);
+      firstSlotId = firstEmpty?.id ?? next.clips[0]?.id ?? null;
+      return next;
+    });
+    setIsPlaying(false);
+    setCurrentTime(0);
+    if (firstSlotId) setSelection({ kind: "clip", id: firstSlotId });
+    setShowLibraryModal(false);
+    setMobileSheet("timeline");
+    showToast("ok", `Applied your template "${pr.name}".`);
+  };
+
+  const handleApplyExportPreset = (presetId: PlatformExportPresetId) => {
+    const preset = getPlatformExportPreset(presetId);
+    setSelectedExportPreset(presetId);
+    setExportRes(preset.resolution);
+    setExportQuality(preset.quality);
+    setSafeZoneMode(preset.safeZone);
+    updateProject((p) => ({
+      ...p,
+      aspectRatio: preset.aspectRatio,
+      fps: preset.fps,
+    }));
+    showToast("ok", `Export preset: ${preset.label} (${preset.detail})`);
   };
 
   const handleStartExport = async () => {
@@ -1453,8 +1797,11 @@ export function CapCutStudio({
     const ctrl = new AbortController();
     exportAbortRef.current = ctrl;
     try {
+      const exportProject = prepareProjectForExport(project, {
+        excludeMusic: exportWithoutMusic,
+      });
       const res = await exportReelVideo({
-        project,
+        project: exportProject,
         resolution: exportRes,
         quality: exportQuality,
         onProgress: setExportProgress,
@@ -1463,7 +1810,12 @@ export function CapCutStudio({
       setExportResult(res);
       const url = URL.createObjectURL(res.blob);
       setExportResultUrl(url);
-      showToast("ok", `Exported ${res.width}×${res.height} ${res.fileExtension.toUpperCase()}!`);
+      showToast(
+        "ok",
+        exportWithoutMusic
+          ? `Exported ${res.width}×${res.height} ${res.fileExtension.toUpperCase()} (no music — ready for Instagram audio)!`
+          : `Exported ${res.width}×${res.height} ${res.fileExtension.toUpperCase()}!`
+      );
     } catch (err) {
       if (!(err instanceof DOMException && err.name === "AbortError")) {
         showToast("error", err instanceof Error ? err.message : "Export failed.");
@@ -1495,17 +1847,77 @@ export function CapCutStudio({
   };
 
   const defaultInstagramCaption = useMemo(() => {
-    const parts = [
-      project.text.headline?.trim(),
-      project.text.subheadline?.trim(),
-      project.text.ctaText?.trim(),
-      project.branding.bookingUrl ? `Book: ${project.branding.bookingUrl}` : "",
-      project.branding.handle?.trim(),
-    ].filter(Boolean);
-    return parts.join("\n");
-  }, [project.text, project.branding]);
+    const selectedSvc = services.find((s) => s.id === autoEditServiceId) ?? null;
+    const inferred = inferServiceCategory(
+      selectedSvc ?? {
+        name: project.text.headline?.trim() || project.name || "",
+        category: project.text.subheadline?.trim() || "",
+      }
+    );
+    const pack = generateSalonSocialPack({
+      category: inferred,
+      tone: "luxury",
+      service: selectedSvc,
+      brandName: project.branding.brandName || "Be Beauty Bar",
+      handle: project.branding.handle || "@bebeautybar",
+      bookingUrl: project.branding.bookingUrl || "bbbar.co.uk",
+      location: captionLocation,
+      includeHashtags: true,
+      includeCta: true,
+      isBeforeAfter:
+        project.templateId === "before-after-reveal" ||
+        project.templateId === "before-after-split",
+    });
+    return pack.fullPost;
+  }, [
+    services,
+    autoEditServiceId,
+    project.text.headline,
+    project.text.subheadline,
+    project.name,
+    project.templateId,
+    project.branding.brandName,
+    project.branding.handle,
+    project.branding.bookingUrl,
+    captionLocation,
+  ]);
 
   const instagramCaption = igCaption ?? defaultInstagramCaption;
+
+  const handleGenerateSocialCaption = () => {
+    const selectedSvc = services.find((s) => s.id === autoEditServiceId) ?? null;
+    const nextVariant = captionVariant + 1;
+    setCaptionVariant(nextVariant);
+    const pack = generateSalonSocialPack({
+      category: captionCategory,
+      tone: captionTone,
+      service: selectedSvc,
+      customNote: captionNote.trim() || undefined,
+      brandName: project.branding.brandName || "Be Beauty Bar",
+      handle: project.branding.handle || "@bebeautybar",
+      bookingUrl: project.branding.bookingUrl || "bbbar.co.uk",
+      location: captionLocation,
+      includeHashtags: captionIncludeHashtags,
+      includeCta: captionIncludeCta,
+      isBeforeAfter:
+        project.templateId === "before-after-reveal" ||
+        project.templateId === "before-after-split",
+      variantIndex: nextVariant,
+    });
+    setIgCaption(pack.fullPost);
+    showToast("ok", "Generated salon caption, CTA & local hashtags!");
+  };
+
+  const handleCopySocialCaption = async () => {
+    try {
+      await navigator.clipboard?.writeText(instagramCaption);
+      setCaptionCopied(true);
+      showToast("ok", "Caption & hashtags copied — ready to paste in Instagram.");
+      window.setTimeout(() => setCaptionCopied(false), 2000);
+    } catch {
+      showToast("info", "Select and copy the caption text directly below.");
+    }
+  };
 
   const handlePostToInstagram = async () => {
     if (!exportResult) return;
@@ -1652,6 +2064,9 @@ export function CapCutStudio({
       }}
       onFillOrReplaceClip={handleFillSlotClick}
       onClearSlot={handleClearSlot}
+      pickingFocalClipId={pickingFocalClipId}
+      onTogglePickFocal={handleTogglePickFocal}
+      onAutoFocusClip={(clipId) => void handleAutoFocusClip(clipId)}
     />
   );
 
@@ -1852,6 +2267,25 @@ export function CapCutStudio({
               </button>
             </div>
 
+            <button
+              type="button"
+              onClick={() => {
+                setDesktopTool("templates");
+                setMobileSheet("templates");
+              }}
+              className="flex w-full items-center justify-between rounded-xl border border-[#ddd6fe] bg-gradient-to-r from-[#f5f3ff] via-[#fdf2f8] to-[#fffbeb] px-3 py-2 text-left transition hover:border-[#a78bfa]"
+            >
+              <div>
+                <div className="text-[11px] font-bold text-[#6d28d9]">✦ One-Tap Auto-Edit</div>
+                <div className="text-[10px] text-[#526580]">
+                  Pick a vibe &amp; build an editable montage automatically
+                </div>
+              </div>
+              <span className="rounded-full bg-[#7c3aed] px-2 py-0.5 text-[10px] font-semibold text-[#ffffff]">
+                Open →
+              </span>
+            </button>
+
             {project.clips.length === 0 ? (
               <div className="rounded-xl border border-[#e9d5ff] bg-gradient-to-br from-[#faf5ff] via-[#ffffff] to-[#fff1f2] p-3.5 text-center space-y-1">
                 <p className="font-bold text-[#7e22ce]">Ready to create</p>
@@ -1965,7 +2399,7 @@ export function CapCutStudio({
       case "audio":
         return (
           <div className="space-y-3.5 p-3 text-xs text-[#16233b]">
-            <div className="space-y-2 rounded-xl border border-[#a7f3d0] bg-gradient-to-br from-[#ecfdf5] via-[#f0fdfa] to-[#ffffff] p-3 shadow-2xs">
+            <div className="space-y-2 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] p-3 shadow-2xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-[#065f46]">Soundtrack / Music</span>
                 <button
@@ -1976,6 +2410,12 @@ export function CapCutStudio({
                   {project.music ? "Replace" : "+ Upload Audio"}
                 </button>
               </div>
+              {!project.music && (
+                <p className="text-[10px] leading-snug text-[#047857]">
+                  Upload a track to auto-detect BPM &amp; snap cuts to the beat — or export without
+                  music to add trending Reels audio in Instagram.
+                </p>
+              )}
               {project.music && (
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between text-[11px]">
@@ -2032,6 +2472,54 @@ export function CapCutStudio({
                       className="h-1.5 w-full rounded-full bg-[#d1fae5] accent-[#059669]"
                     />
                   </label>
+
+                  {/* Beat-Sync Cuts */}
+                  <div className="space-y-1.5 rounded-xl border border-[#fde68a] bg-[#fffbeb] p-2.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#92400e]">
+                        ♪ Beat-Synced Cuts
+                      </span>
+                      <span className="rounded-full bg-[#fef3c7] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#b45309]">
+                        {project.music.detectedBpm ?? 116} BPM
+                        {project.music.beatTimesSec?.length
+                          ? ` · ${project.music.beatTimesSec.length} beats`
+                          : ""}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([2, 4, 8] as const).map((b) => (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => setBeatsPerCut(b)}
+                          className={`rounded-lg py-1 text-[10px] font-semibold transition ${
+                            beatsPerCut === b
+                              ? "bg-[#b45309] text-[#ffffff]"
+                              : "border border-[#fcd34d] bg-[#ffffff] text-[#92400e] hover:bg-[#fef3c7]"
+                          }`}
+                        >
+                          Every {b} beats
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSnapToBeats(beatsPerCut)}
+                        className="flex-1 rounded-lg bg-gradient-to-r from-[#d97706] to-[#f59e0b] py-1.5 text-[11px] font-bold text-[#ffffff] shadow-2xs hover:brightness-105 transition"
+                      >
+                        Snap Cuts to Beat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddVideoEffect("flash-beat", "Beat Flash")}
+                        className="rounded-lg border border-[#fcd34d] bg-[#ffffff] px-2 py-1.5 text-[10px] font-semibold text-[#92400e] hover:bg-[#fef3c7]"
+                        title="Add a rhythmic Beat Flash effect at the playhead"
+                      >
+                        + Flash
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
               <label className="flex items-center gap-2 pt-1 text-[11px] font-medium text-[#065f46] cursor-pointer">
@@ -2595,6 +3083,71 @@ export function CapCutStudio({
               </div>
             </div>
 
+            {/* Smart Reframe & Social Safe-Zone Guides */}
+            <div className="space-y-2 rounded-xl border border-[#ddd6fe] bg-gradient-to-br from-[#f5f3ff] to-[#ffffff] p-2.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#6d28d9]">
+                  Smart Reframe
+                </span>
+                <span className="text-[9px] font-medium text-[#7c3aed]">
+                  Face / Subject Focus
+                </span>
+              </div>
+              <p className="text-[10px] leading-relaxed text-[#526580]">
+                Automatically finds the face or main detail (nails, lashes, brows) in each clip so
+                switching between 9:16, 4:5, and 1:1 never crops off the subject.
+              </p>
+              <button
+                type="button"
+                disabled={isAutoReframing}
+                onClick={() => void handleSmartReframeAll()}
+                className="w-full rounded-lg bg-gradient-to-r from-[#6366f1] via-[#8b5cf6] to-[#ec4899] py-2 text-[11px] font-bold text-[#ffffff] shadow-2xs hover:brightness-105 disabled:opacity-50 transition"
+              >
+                {isAutoReframing ? "Detecting subjects…" : "✦ Smart Reframe All Clips"}
+              </button>
+              <p className="text-[9px] text-[#6b7d97]">
+                Tip: Tap any clip → Edit → Smart Reframe Focus to tap a custom focal point on the
+                video.
+              </p>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-[#fde68a] bg-[#fffbeb] p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#92400e]">
+                  Social Safe-Zone Guides
+                </span>
+                <span className="text-[9px] text-[#b45309]">Preview only</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: "off", label: "Off" },
+                    { id: "ig-reels", label: "IG Reels" },
+                    { id: "ig-story", label: "IG Story" },
+                    { id: "tiktok", label: "TikTok" },
+                    { id: "ig-feed", label: "4:5 Feed" },
+                  ] as { id: SafeZoneMode; label: string }[]
+                ).map((sz) => (
+                  <button
+                    key={sz.id}
+                    type="button"
+                    onClick={() => setSafeZoneMode(sz.id)}
+                    className={`rounded-lg py-1.5 text-[10px] font-semibold transition ${
+                      safeZoneMode === sz.id
+                        ? "bg-[#b45309] text-[#ffffff]"
+                        : "border border-[#fcd34d] bg-[#ffffff] text-[#92400e] hover:bg-[#fef3c7]"
+                    }`}
+                  >
+                    {sz.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[9px] leading-snug text-[#78350f]">
+                Shaded edges mark where Instagram &amp; TikTok place buttons and captions. Guides
+                never appear in exported videos.
+              </p>
+            </div>
+
             <div className="space-y-1.5">
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
                 Frame Rate
@@ -2718,13 +3271,132 @@ export function CapCutStudio({
           </div>
         );
 
-      case "templates":
+      case "templates": {
+        const filledClipCount = project.clips.filter((c) => !c.isPlaceholder).length;
+        const selectedVibe = getAutoEditVibe(autoEditVibe);
         return (
           <div className="space-y-3 p-3 text-xs text-[#16233b]">
-            <p className="text-[11px] leading-relaxed text-[#526580]">
-              Pick a template to build a pre-timed timeline with transitions, text, and effects.
-              Tap any empty slot on the timeline to drop in your clips.
-            </p>
+            {/* One-Tap Auto-Edit (Magic Montage Builder) */}
+            <div className="space-y-2.5 rounded-2xl border border-[#ddd6fe] bg-[#f5f3ff] p-3 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[#5b21b6]">✦ One-Tap Auto-Edit</div>
+                  <div className="text-[10px] text-[#526580]">
+                    Pick a vibe &amp; turn raw clips into an editable montage
+                  </div>
+                </div>
+                <span className="rounded-full bg-[#ffffff] px-2 py-0.5 text-[9px] font-bold text-[#7c3aed] border border-[#ddd6fe]">
+                  Instant
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {AUTO_EDIT_VIBES.map((v) => {
+                  const active = autoEditVibe === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setAutoEditVibe(v.id)}
+                      className={`rounded-xl border p-2 text-left transition ${
+                        active
+                          ? "border-[#7c3aed] bg-[#ffffff] ring-2 ring-[#7c3aed]/30 shadow-2xs"
+                          : "border-[#e5e0f8] bg-[#ffffff]/80 hover:border-[#a78bfa]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{
+                            background: `linear-gradient(135deg, ${v.gradient[0]}, ${v.gradient[1]})`,
+                          }}
+                        />
+                        <span className="truncate text-[10px] font-bold text-[#16233b]">
+                          {v.name}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[9px] text-[#64748b]">{v.tagline}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {services.length > 0 && (
+                <select
+                  value={autoEditServiceId}
+                  onChange={(e) => setAutoEditServiceId(e.target.value)}
+                  className={FIELD_CLS}
+                  aria-label="Optional salon service for Auto-Edit"
+                >
+                  <option value="">Optional: tag a salon treatment…</option>
+                  {services.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} {s.price > 0 ? `(£${s.price})` : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[#3b506e]">
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoEditAddText}
+                    onChange={(e) => setAutoEditAddText(e.target.checked)}
+                    className="accent-[#7c3aed]"
+                  />
+                  Title text
+                </label>
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoEditAddEffect}
+                    onChange={(e) => setAutoEditAddEffect(e.target.checked)}
+                    className="accent-[#7c3aed]"
+                  />
+                  Glow effect
+                </label>
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoEditAddOutroQr}
+                    onChange={(e) => setAutoEditAddOutroQr(e.target.checked)}
+                    className="accent-[#7c3aed]"
+                  />
+                  QR end card
+                </label>
+              </div>
+
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => autoEditInputRef.current?.click()}
+                  className="flex-1 rounded-xl bg-gradient-to-r from-[#6366f1] via-[#8b5cf6] to-[#ec4899] py-2 text-[11px] font-bold text-[#ffffff] shadow-sm hover:brightness-105 transition"
+                >
+                  ✦ Pick Clips &amp; Auto-Edit
+                </button>
+                {filledClipCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRunAutoEdit(null)}
+                    className="rounded-xl border border-[#c4b5fd] bg-[#ffffff] px-2.5 py-2 text-[10px] font-bold text-[#6d28d9] hover:bg-[#f5f3ff]"
+                    title={`Rebuild your ${filledClipCount} timeline clip${filledClipCount === 1 ? "" : "s"} with ${selectedVibe.name}`}
+                  >
+                    Use {filledClipCount} Clip{filledClipCount === 1 ? "" : "s"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                Built-in Salon Templates
+              </div>
+              <p className="text-[11px] leading-relaxed text-[#526580]">
+                Pick a template to build a pre-timed timeline with transitions, text, and effects.
+                Tap any empty slot on the timeline to drop in your clips.
+              </p>
+            </div>
             <div className="grid grid-cols-1 gap-2">
               {STUDIO_TEMPLATES.map((tpl) => {
                 const totalSec = getTemplateTotalDuration(tpl);
@@ -2832,6 +3504,72 @@ export function CapCutStudio({
               </div>
             </div>
 
+            {/* Save as My Template & Reusable Personal Templates */}
+            <div className="space-y-2 rounded-xl border border-[#c7d2fe] bg-[#eef2ff]/60 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#4338ca]">
+                  Save as My Template
+                </span>
+                <span className="text-[9px] text-[#6366f1]">
+                  {savedPresets.length} saved
+                </span>
+              </div>
+              <p className="text-[10px] text-[#526580] leading-snug">
+                Captures your clip timings, transitions, filter, ratio, branding &amp; text layers
+                so you can reuse the exact look on future shoots.
+              </p>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={presetNameInput}
+                  onChange={(e) => setPresetNameInput(e.target.value)}
+                  placeholder="Template name (e.g. BIAB Reveal)"
+                  className={FIELD_CLS}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleSavePreset()}
+                  className="shrink-0 rounded-lg bg-[#4f46e5] px-2.5 py-1.5 text-[10px] font-bold text-[#ffffff] hover:bg-[#4338ca]"
+                >
+                  Save Template
+                </button>
+              </div>
+              {savedPresets.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {savedPresets.map((pr) => (
+                    <div
+                      key={pr.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[#dce5f2] bg-[#ffffff] px-2.5 py-1.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleApplyCustomTemplate(pr)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate text-[11px] font-semibold text-[#16233b] hover:text-[#4f46e5]">
+                          {pr.name}
+                        </div>
+                        <div className="text-[9px] text-[#5b6f8c]">
+                          {pr.slots?.length ? `${pr.slots.length} slots · ` : ""}
+                          {pr.aspectRatio ?? "9:16"} · {pr.colorGrade}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deleteTemplatePreset(pr.id);
+                          await refreshLibrary();
+                        }}
+                        className="text-[10px] font-semibold text-[#b4233b] hover:underline"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="space-y-2 rounded-xl border border-[#dce5f2] bg-[#f8fafd] p-2.5">
               <label className="flex items-center justify-between text-[11px] font-medium text-[#16233b] cursor-pointer">
                 <span>Editorial Frame Border</span>
@@ -2878,6 +3616,7 @@ export function CapCutStudio({
             </div>
           </div>
         );
+      }
 
       case "brand":
         return (
@@ -3124,6 +3863,76 @@ export function CapCutStudio({
               </div>
             </div>
 
+            {/* Booking End Card & Auto-Generated QR Code */}
+            <div className="space-y-2 rounded-xl border border-[#fde68a] bg-[#fffbeb] p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-[#16233b]">Booking End Card &amp; QR Code</div>
+                  <div className="text-[10px] text-[#78350f]">
+                    Scannable QR linking straight to your booking page
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleJumpToOutro}
+                  className="shrink-0 rounded-lg border border-[#fcd34d] bg-[#ffffff] px-2 py-1 text-[10px] font-semibold text-[#92400e] hover:bg-[#fef3c7]"
+                >
+                  Preview
+                </button>
+              </div>
+              <label className="flex items-center justify-between text-[11px] font-medium text-[#16233b] cursor-pointer">
+                <span>Include Booking End Card</span>
+                <input
+                  type="checkbox"
+                  checked={project.branding.showOutroCard}
+                  onChange={(e) =>
+                    updateProject((p) => ({
+                      ...p,
+                      branding: { ...p.branding, showOutroCard: e.target.checked },
+                    }))
+                  }
+                  className="accent-[#b45309]"
+                />
+              </label>
+              {project.branding.showOutroCard && (
+                <>
+                  <label className="flex items-center justify-between text-[11px] font-medium text-[#16233b] cursor-pointer">
+                    <span>Auto-Generated Booking QR Code</span>
+                    <input
+                      type="checkbox"
+                      checked={project.branding.showOutroQr !== false}
+                      onChange={(e) =>
+                        updateProject((p) => ({
+                          ...p,
+                          branding: { ...p.branding, showOutroQr: e.target.checked },
+                        }))
+                      }
+                      className="accent-[#b45309]"
+                    />
+                  </label>
+                  {project.branding.showOutroQr !== false && (
+                    <div className="space-y-1.5 pt-0.5">
+                      <input
+                        type="text"
+                        value={project.branding.outroQrLabel ?? "Scan to book online"}
+                        onChange={(e) =>
+                          updateProject((p) => ({
+                            ...p,
+                            branding: { ...p.branding, outroQrLabel: e.target.value },
+                          }))
+                        }
+                        placeholder="Scan to book online"
+                        className={FIELD_CLS}
+                      />
+                      <div className="truncate font-mono text-[10px] text-[#92400e]">
+                        QR target: {normalizeBookingUrlForQr(project.branding.bookingUrl)}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
             {renderBrandCardControls()}
           </div>
         );
@@ -3144,6 +3953,17 @@ export function CapCutStudio({
         className="hidden"
         onChange={(e) => {
           void handleAddMediaFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={autoEditInputRef}
+        type="file"
+        multiple
+        accept="image/*,video/*"
+        className="hidden"
+        onChange={(e) => {
+          void handleRunAutoEdit(e.target.files);
           e.target.value = "";
         }}
       />
@@ -3241,6 +4061,15 @@ export function CapCutStudio({
           >
             {project.aspectRatio ?? "9:16"} · {project.fps ?? 30}fps
           </button>
+
+          {draftSavedAt && (
+            <span
+              className="hidden md:inline-flex items-center gap-1 rounded-full border border-[#a7f3d0] bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-medium text-[#047857]"
+              title="Automatically saved as a local draft on this device"
+            >
+              ● Draft saved
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
@@ -3333,6 +4162,33 @@ export function CapCutStudio({
         </div>
       </header>
 
+      {/* Autosaved Draft Resume Banner */}
+      {draftAvailable && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#ddd6fe] bg-[#f5f3ff] px-3 py-1.5 text-[11px] text-[#4c1d95]">
+          <span className="min-w-0 truncate">
+            <strong>Unsaved draft found:</strong> {draftAvailable.name} (
+            {draftAvailable.clips.filter((c) => !c.isPlaceholder).length} clip
+            {draftAvailable.clips.filter((c) => !c.isPlaceholder).length === 1 ? "" : "s"})
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleResumeDraft}
+              className="rounded-md bg-[#7c3aed] px-2.5 py-1 text-[10px] font-bold text-[#ffffff] hover:bg-[#6d28d9]"
+            >
+              Resume Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDismissDraft()}
+              className="rounded-md border border-[#c4b5fd] bg-[#ffffff] px-2 py-1 text-[10px] font-semibold text-[#6d28d9] hover:bg-[#ede9fe]"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Toast Notification */}
       {notice && (
         <div
@@ -3419,9 +4275,13 @@ export function CapCutStudio({
                   isPlaying={isPlaying}
                   isMuted={isMuted}
                   selection={selection}
+                  safeZoneMode={safeZoneMode}
+                  pickingFocalClipId={pickingFocalClipId}
                   onTimeChange={setCurrentTime}
                   onPlayingChange={setIsPlaying}
                   onMoveLayer={handleMoveLayerOnCanvas}
+                  onPickFocalPoint={handlePickFocalPoint}
+                  onCancelFocalPick={() => setPickingFocalClipId(null)}
                   onFillSlotClick={handleFillSlotClick}
                   onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
                 />
@@ -3481,6 +4341,20 @@ export function CapCutStudio({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    onClick={handleCycleSafeZone}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                      safeZoneMode !== "off"
+                        ? "border-[#f59e0b] bg-[#fef3c7] text-[#92400e]"
+                        : "border-[#fde68a] bg-[#fffbeb] text-[#b45309] hover:bg-[#fef3c7]"
+                    }`}
+                    title="Cycle Instagram / TikTok safe-zone preview guides"
+                  >
+                    {safeZoneMode === "off"
+                      ? "⊞ Safe"
+                      : `⊞ ${SAFE_ZONE_GUIDES[safeZoneMode].shortLabel}`}
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleSplitAtPlayhead}
                     className="rounded-lg border border-[#bae6fd] bg-[#f0f9ff] px-2.5 py-1 text-[11px] font-semibold text-[#0369a1] hover:bg-[#e0f2fe] transition"
                   >
@@ -3535,6 +4409,7 @@ export function CapCutStudio({
               onFillSlotClick={handleFillSlotClick}
               onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
               onFillNextEmptySlot={handleFillNextEmptySlot}
+              onQuickBeatSnap={() => handleSnapToBeats()}
             />
           </div>
         </div>
@@ -3555,9 +4430,13 @@ export function CapCutStudio({
               isPlaying={isPlaying}
               isMuted={isMuted}
               selection={selection}
+              safeZoneMode={safeZoneMode}
+              pickingFocalClipId={pickingFocalClipId}
               onTimeChange={setCurrentTime}
               onPlayingChange={setIsPlaying}
               onMoveLayer={handleMoveLayerOnCanvas}
+              onPickFocalPoint={handlePickFocalPoint}
+              onCancelFocalPick={() => setPickingFocalClipId(null)}
               onFillSlotClick={handleFillSlotClick}
               onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
             />
@@ -3628,6 +4507,19 @@ export function CapCutStudio({
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                onClick={handleCycleSafeZone}
+                className={`rounded-md border px-1.5 py-1 text-[10px] font-semibold touch-manipulation ${
+                  safeZoneMode !== "off"
+                    ? "border-[#f59e0b] bg-[#fef3c7] text-[#92400e]"
+                    : "border-[#fde68a] bg-[#fffbeb] text-[#b45309]"
+                }`}
+                aria-label="Toggle Instagram / TikTok safe-zone guide"
+                title="Safe-zone preview guide"
+              >
+                {safeZoneMode === "off" ? "⊞" : `⊞ ${SAFE_ZONE_GUIDES[safeZoneMode].shortLabel}`}
+              </button>
+              <button
+                type="button"
                 onClick={handleSplitAtPlayhead}
                 className="rounded-md border border-[#bae6fd] bg-[#f0f9ff] px-2 py-1 text-[10px] font-semibold text-[#0369a1] touch-manipulation"
               >
@@ -3681,6 +4573,7 @@ export function CapCutStudio({
                 onFillSlotClick={handleFillSlotClick}
                 onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
                 onFillNextEmptySlot={handleFillNextEmptySlot}
+                onQuickBeatSnap={() => handleSnapToBeats()}
               />
             ) : (
               (() => {
@@ -3787,158 +4680,331 @@ export function CapCutStudio({
 
       {/* ── EXPORT MODAL ────────────────────────────────────────────────────── */}
       {showExportModal && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-[#16233b]/45 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-[#d8e2f0] bg-[#ffffff] p-5 text-xs text-[#16233b] shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#e2eaf5] pb-3">
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-[#16233b]/45 p-3 sm:p-4 backdrop-blur-sm">
+          <div className="flex max-h-[90dvh] w-full max-w-md flex-col rounded-2xl border border-[#d8e2f0] bg-[#ffffff] p-4 sm:p-5 text-xs text-[#16233b] shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#e2eaf5] pb-3">
               <h2 className="font-serif text-lg font-semibold text-[#1e3a5f]">
                 Export Video (MP4)
               </h2>
               <button
                 type="button"
                 onClick={() => !isExporting && setShowExportModal(false)}
-                className="text-[#526580] hover:text-[#16233b]"
+                className="rounded-lg px-2 py-1 text-[#526580] hover:bg-[#f4f7fc] hover:text-[#16233b]"
+                aria-label="Close export dialog"
               >
                 ✕
               </button>
             </div>
 
-            {exportCaps && (
-              <div className="rounded-xl border border-[#a8e2cb] bg-[#ecfaf4] p-2.5 text-[11px] font-medium text-[#0e5a41]">
-                {exportCaps.summary}
-              </div>
-            )}
+            <div className="mt-3 flex-1 space-y-3.5 overflow-y-auto pr-0.5">
+              {exportCaps && (
+                <div className="rounded-xl border border-[#a8e2cb] bg-[#ecfaf4] p-2.5 text-[11px] font-medium text-[#0e5a41]">
+                  {exportCaps.summary}
+                </div>
+              )}
 
-            {emptySlotCount > 0 && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#fcd34d] bg-[#fffbeb] p-2.5 text-[11px] text-[#92400e]">
-                <span>
-                  <strong>
-                    {emptySlotCount} template slot{emptySlotCount === 1 ? "" : "s"}
-                  </strong>{" "}
-                  still empty. Fill them first or export as-is.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowExportModal(false);
-                    handleFillNextEmptySlot();
-                  }}
-                  className="shrink-0 rounded-lg bg-[#d97706] px-2.5 py-1 text-[10px] font-semibold text-[#ffffff] hover:bg-[#b45309]"
-                >
-                  Fill Slot
-                </button>
-              </div>
-            )}
+              {emptySlotCount > 0 && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#fcd34d] bg-[#fffbeb] p-2.5 text-[11px] text-[#92400e]">
+                  <span>
+                    <strong>
+                      {emptySlotCount} template slot{emptySlotCount === 1 ? "" : "s"}
+                    </strong>{" "}
+                    still empty. Fill them first or export as-is.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowExportModal(false);
+                      handleFillNextEmptySlot();
+                    }}
+                    className="shrink-0 rounded-lg bg-[#d97706] px-2.5 py-1 text-[10px] font-semibold text-[#ffffff] hover:bg-[#b45309]"
+                  >
+                    Fill Slot
+                  </button>
+                </div>
+              )}
 
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <span className="text-[11px] font-medium text-[#526580]">
-                  Resolution ({project.aspectRatio ?? "9:16"})
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  {(["1080p", "720p"] as const).map((r) => {
-                    const [w, h] = getDimensionsForAspect(project.aspectRatio ?? "9:16", r);
+              {/* One-Tap Platform Export Presets */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                    One-Tap Platform Preset
+                  </span>
+                  <span className="font-mono text-[10px] text-[#6d28d9]">
+                    {project.aspectRatio ?? "9:16"} · {exportRes}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                  {PLATFORM_EXPORT_PRESETS.map((preset) => {
+                    const active =
+                      selectedExportPreset === preset.id &&
+                      (project.aspectRatio ?? "9:16") === preset.aspectRatio &&
+                      exportRes === preset.resolution;
                     return (
                       <button
-                        key={r}
+                        key={preset.id}
                         type="button"
                         disabled={isExporting}
-                        onClick={() => setExportRes(r)}
-                        className={`rounded-xl border py-2 text-center font-semibold ${
-                          exportRes === r
-                            ? "border-[#1e3a5f] bg-[#1e3a5f] text-[#ffffff]"
-                            : "border-[#dce5f2] bg-[#f8fafd] text-[#3b506e]"
+                        onClick={() => handleApplyExportPreset(preset.id)}
+                        className={`rounded-xl border px-1.5 py-2 text-center transition ${
+                          active
+                            ? "border-[#7c3aed] bg-[#f5f3ff] text-[#5b21b6] ring-1 ring-[#7c3aed]/40 font-bold"
+                            : "border-[#dce5f2] bg-[#f8fafd] text-[#3b506e] hover:border-[#8da9cf] font-semibold"
                         }`}
+                        title={preset.detail}
                       >
-                        <div>{r.toUpperCase()}</div>
-                        <div className="text-[10px] opacity-80">
-                          {w}×{h}
-                        </div>
+                        <div className="truncate text-[10px]">{preset.shortLabel}</div>
+                        <div className="text-[9px] font-mono opacity-75">{preset.aspectRatio}</div>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2.5">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-medium text-[#526580]">Frame Rate</span>
-                  <div className="grid grid-cols-3 gap-1">
-                    {([24, 30, 60] as ExportFps[]).map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        disabled={isExporting}
-                        onClick={() => updateProject((p) => ({ ...p, fps: f }))}
-                        className={`rounded-lg py-1.5 text-[11px] font-semibold ${
-                          (project.fps ?? 30) === f
-                            ? "bg-[#1e3a5f] text-[#ffffff]"
-                            : "border border-[#dce5f2] bg-[#f8fafd] text-[#3b506e]"
-                        }`}
-                      >
-                        {f}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[11px] font-medium text-[#526580]">Quality</span>
-                  <div className="grid grid-cols-3 gap-1">
-                    {(["standard", "high", "ultra"] as ExportQuality[]).map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        disabled={isExporting}
-                        onClick={() => setExportQuality(q)}
-                        className={`rounded-lg py-1.5 text-[10px] capitalize font-semibold ${
-                          exportQuality === q
-                            ? "bg-[#1e3a5f] text-[#ffffff]"
-                            : "border border-[#dce5f2] bg-[#f8fafd] text-[#3b506e]"
-                        }`}
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {isExporting && exportProgress && (
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-[#3b506e]">{exportProgress.message}</span>
-                  <span className="font-mono font-semibold text-[#1e3a5f]">
-                    {exportProgress.percent}%
+                  <span className="text-[11px] font-medium text-[#526580]">
+                    Resolution ({project.aspectRatio ?? "9:16"})
                   </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["1080p", "720p"] as const).map((r) => {
+                      const [w, h] = getDimensionsForAspect(project.aspectRatio ?? "9:16", r);
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          disabled={isExporting}
+                          onClick={() => setExportRes(r)}
+                          className={`rounded-xl border py-2 text-center font-semibold ${
+                            exportRes === r
+                              ? "border-[#1e3a5f] bg-[#1e3a5f] text-[#ffffff]"
+                              : "border-[#dce5f2] bg-[#f8fafd] text-[#3b506e]"
+                          }`}
+                        >
+                          <div>{r.toUpperCase()}</div>
+                          <div className="text-[10px] opacity-80">
+                            {w}×{h}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[#e2eaf5]">
-                  <div
-                    className="h-full bg-[#1e3a5f] transition-all"
-                    style={{ width: `${exportProgress.percent}%` }}
-                  />
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-medium text-[#526580]">Frame Rate</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([24, 30, 60] as ExportFps[]).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          disabled={isExporting}
+                          onClick={() => updateProject((p) => ({ ...p, fps: f }))}
+                          className={`rounded-lg py-1.5 text-[11px] font-semibold ${
+                            (project.fps ?? 30) === f
+                              ? "bg-[#1e3a5f] text-[#ffffff]"
+                              : "border border-[#dce5f2] bg-[#f8fafd] text-[#3b506e]"
+                          }`}
+                        >
+                          {f}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-medium text-[#526580]">Quality</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(["standard", "high", "ultra"] as ExportQuality[]).map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          disabled={isExporting}
+                          onClick={() => setExportQuality(q)}
+                          className={`rounded-lg py-1.5 text-[10px] capitalize font-semibold ${
+                            exportQuality === q
+                              ? "bg-[#1e3a5f] text-[#ffffff]"
+                              : "border border-[#dce5f2] bg-[#f8fafd] text-[#3b506e]"
+                          }`}
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
-            )}
 
-            {exportResult && exportResultUrl && (
-              <div className="space-y-2 rounded-xl border border-[#b9d3f5] bg-[#eef5ff] p-3">
-                <div className="font-semibold text-[#1e3a5f]">
-                  Ready · {exportResult.width}×{exportResult.height} ·{" "}
-                  {(exportResult.blob.size / (1024 * 1024)).toFixed(1)} MB
-                </div>
-                {exportResult.warning && (
-                  <p className="text-[10px] text-[#8a5d16]">{exportResult.warning}</p>
-                )}
-                <div className="space-y-1.5 rounded-xl border border-[#f5d0fe] bg-[#ffffff] p-2.5">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-[#a21caf]">
-                    Instagram caption
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={instagramCaption}
-                    onChange={(e) => setIgCaption(e.target.value)}
-                    className="w-full rounded-lg border border-[#e9d5ff] bg-[#fdf4ff] p-2 text-[11px] text-[#16233b] focus:border-[#c026d3] focus:outline-none"
+              {/* Export Without Music Option + Trending Instagram Audio Tip Card */}
+              <div className="space-y-2 rounded-xl border border-[#fde68a] bg-[#fffbeb] p-2.5">
+                <label className="flex items-start justify-between gap-2.5 cursor-pointer">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#16233b]">
+                      Export without music (silent track)
+                    </div>
+                    <div className="text-[10px] leading-snug text-[#78350f]">
+                      Mutes background music for this export while keeping voiceovers &amp; clip
+                      sound.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={isExporting}
+                    checked={exportWithoutMusic}
+                    onChange={(e) => setExportWithoutMusic(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#b45309]"
                   />
+                </label>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#fcd34d]/80 bg-[#ffffff] px-2.5 py-2">
+                  <p className="text-[10px] leading-snug text-[#526580]">
+                    <strong className="text-[#92400e]">Tip:</strong> Add trending licensed music
+                    in Instagram&apos;s Reels audio picker when posting — tap Copy Caption below so
+                    it&apos;s ready to paste.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySocialCaption()}
+                    className="shrink-0 rounded-lg bg-[#f59e0b] px-2.5 py-1.5 text-[10px] font-bold text-[#ffffff] hover:bg-[#d97706] transition whitespace-nowrap"
+                  >
+                    {captionCopied ? "✓ Copied" : "Copy Caption"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Salon Caption, Hashtags & CTA Helper */}
+              <div className="space-y-2 rounded-xl border border-[#f5d0fe] bg-[#fdf4ff]/65 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#a21caf]">
+                    ✦ Salon Caption, Hashtags &amp; CTA
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySocialCaption()}
+                    className="rounded-md border border-[#e9d5ff] bg-[#ffffff] px-2 py-0.5 text-[10px] font-semibold text-[#7e22ce] hover:bg-[#f5f3ff]"
+                  >
+                    {captionCopied ? "✓ Copied!" : "Copy"}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1">
+                  {SALON_SERVICE_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setCaptionCategory(cat.id)}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+                        captionCategory === cat.id
+                          ? "bg-[#a21caf] text-[#ffffff]"
+                          : "border border-[#e9d5ff] bg-[#ffffff] text-[#6b21a8] hover:border-[#c084fc]"
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1">
+                  {CAPTION_TONES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setCaptionTone(t.id)}
+                      className={`rounded-lg py-1 text-[10px] font-semibold transition ${
+                        captionTone === t.id
+                          ? "bg-[#6d28d9] text-[#ffffff]"
+                          : "border border-[#e9d5ff] bg-[#ffffff] text-[#5b21b6]"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={captionLocation}
+                    onChange={(e) => setCaptionLocation(e.target.value)}
+                    placeholder="Area (e.g. Swansea)"
+                    aria-label="Local area for hashtags"
+                    className={FIELD_CLS}
+                  />
+                  <input
+                    type="text"
+                    value={captionNote}
+                    onChange={(e) => setCaptionNote(e.target.value)}
+                    placeholder="Detail (e.g. BIAB french)"
+                    aria-label="Treatment detail or offer"
+                    className={FIELD_CLS}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 text-[10px] text-[#5b21b6]">
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={captionIncludeCta}
+                        onChange={(e) => setCaptionIncludeCta(e.target.checked)}
+                        className="accent-[#a21caf]"
+                      />
+                      Booking CTA
+                    </label>
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={captionIncludeHashtags}
+                        onChange={(e) => setCaptionIncludeHashtags(e.target.checked)}
+                        className="accent-[#a21caf]"
+                      />
+                      Hashtags
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGenerateSocialCaption}
+                    className="rounded-lg bg-gradient-to-r from-[#8b5cf6] to-[#ec4899] px-2.5 py-1 text-[10px] font-bold text-[#ffffff] shadow-2xs hover:brightness-105 transition"
+                  >
+                    ✦ Generate
+                  </button>
+                </div>
+
+                <textarea
+                  rows={4}
+                  value={instagramCaption}
+                  onChange={(e) => setIgCaption(e.target.value)}
+                  aria-label="Instagram caption"
+                  className="w-full rounded-lg border border-[#e9d5ff] bg-[#ffffff] p-2 text-[11px] text-[#16233b] focus:border-[#c026d3] focus:outline-none"
+                />
+              </div>
+
+              {isExporting && exportProgress && (
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-[#3b506e]">{exportProgress.message}</span>
+                    <span className="font-mono font-semibold text-[#1e3a5f]">
+                      {exportProgress.percent}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#e2eaf5]">
+                    <div
+                      className="h-full bg-[#1e3a5f] transition-all"
+                      style={{ width: `${exportProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {exportResult && exportResultUrl && (
+                <div className="space-y-2 rounded-xl border border-[#b9d3f5] bg-[#eef5ff] p-3">
+                  <div className="font-semibold text-[#1e3a5f]">
+                    Ready · {exportResult.width}×{exportResult.height} ·{" "}
+                    {(exportResult.blob.size / (1024 * 1024)).toFixed(1)} MB
+                    {exportWithoutMusic ? " · No Music" : ""}
+                  </div>
+                  {exportResult.warning && (
+                    <p className="text-[10px] text-[#8a5d16]">{exportResult.warning}</p>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handlePostToInstagram()}
@@ -3947,31 +5013,30 @@ export function CapCutStudio({
                     Post to Instagram
                   </button>
                   <p className="text-[10px] leading-snug text-[#6b7a90]">
-                    Opens your phone&apos;s share sheet — choose Instagram (Reels or Story) and
-                    paste the caption. Posts to whichever Instagram account is signed in on this
-                    device.
+                    Opens your phone&apos;s share sheet — choose Instagram (Reels or Story), pick
+                    trending audio if desired, and paste your copied caption.
                   </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadExport}
+                      className="flex-1 rounded-xl bg-[#1e3a5f] py-2 font-bold text-[#ffffff]"
+                    >
+                      Download {exportResult.fileExtension.toUpperCase()}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleShareExport()}
+                      className="rounded-xl border border-[#cdd9ea] bg-[#ffffff] px-3 py-2 font-semibold text-[#1e3a5f]"
+                    >
+                      Share
+                    </button>
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={handleDownloadExport}
-                    className="flex-1 rounded-xl bg-[#1e3a5f] py-2 font-bold text-[#ffffff]"
-                  >
-                    Download {exportResult.fileExtension.toUpperCase()}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleShareExport()}
-                    className="rounded-xl border border-[#cdd9ea] bg-[#ffffff] px-3 py-2 font-semibold text-[#1e3a5f]"
-                  >
-                    Share
-                  </button>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            <div className="flex gap-2 pt-1">
+            <div className="flex shrink-0 gap-2 border-t border-[#e2eaf5] pt-3 mt-3">
               {isExporting ? (
                 <button
                   type="button"
@@ -3986,7 +5051,13 @@ export function CapCutStudio({
                   onClick={() => void handleStartExport()}
                   className="w-full rounded-xl bg-[#1e3a5f] py-2.5 font-bold text-[#ffffff] hover:bg-[#2a4d7d]"
                 >
-                  {exportResult ? "Re-Export Video" : "Start Export"}
+                  {exportResult
+                    ? exportWithoutMusic
+                      ? "Re-Export (No Music)"
+                      : "Re-Export Video"
+                    : exportWithoutMusic
+                      ? "Start Export (No Music)"
+                      : "Start Export"}
                 </button>
               )}
             </div>
@@ -4081,14 +5152,14 @@ export function CapCutStudio({
 
               <div className="space-y-2 border-t border-[#e2eaf5] pt-3">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
-                  Custom Style Presets
+                  My Saved Templates
                 </div>
                 <div className="flex gap-1.5">
                   <input
                     type="text"
                     value={presetNameInput}
                     onChange={(e) => setPresetNameInput(e.target.value)}
-                    placeholder="Preset name (e.g. Lash Reel Look)"
+                    placeholder="Template name (e.g. Lash Reel Look)"
                     className={FIELD_CLS}
                   />
                   <button
@@ -4096,7 +5167,7 @@ export function CapCutStudio({
                     onClick={() => void handleSavePreset()}
                     className="shrink-0 rounded-lg bg-[#1e3a5f] px-3 py-1.5 font-semibold text-[#ffffff]"
                   >
-                    Save Preset
+                    Save as My Template
                   </button>
                 </div>
                 {savedPresets.map((pr) => (
@@ -4106,23 +5177,16 @@ export function CapCutStudio({
                   >
                     <button
                       type="button"
-                      onClick={() => {
-                        updateProject((prev) => ({
-                          ...prev,
-                          templateId: pr.templateId,
-                          transition: pr.transition,
-                          motionIntensity: pr.motionIntensity,
-                          colorGrade: pr.colorGrade,
-                          timingMode: pr.timingMode,
-                          durationSec: pr.durationSec,
-                          branding: { ...prev.branding, ...pr.branding },
-                        }));
-                        setShowLibraryModal(false);
-                        showToast("ok", `Applied preset "${pr.name}".`);
-                      }}
-                      className="text-left font-semibold text-[#16233b] hover:text-[#1e3a5f]"
+                      onClick={() => handleApplyCustomTemplate(pr)}
+                      className="min-w-0 flex-1 text-left"
                     >
-                      {pr.name}
+                      <div className="truncate font-semibold text-[#16233b] hover:text-[#1e3a5f]">
+                        {pr.name}
+                      </div>
+                      <div className="text-[10px] text-[#5b6f8c]">
+                        {pr.slots?.length ? `${pr.slots.length} slots · ` : ""}
+                        {pr.aspectRatio ?? "9:16"} · {pr.colorGrade}
+                      </div>
                     </button>
                     <button
                       type="button"

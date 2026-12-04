@@ -273,6 +273,12 @@ export type StudioClip = {
   slotLabel?: string;
   /** Helper prompt shown in an empty template slot. */
   slotHint?: string;
+  /** Smart Reframe focal point X (0..1, default 0.5). Used to center cover crop across ratios. */
+  focalX?: number;
+  /** Smart Reframe focal point Y (0..1, default 0.5). Used to center cover crop across ratios. */
+  focalY?: number;
+  /** How the focal point was chosen. */
+  focalSource?: "auto-face" | "auto-saliency" | "manual";
 };
 
 export type ChromaKeySettings = {
@@ -384,6 +390,8 @@ export type StudioMusicTrack = {
   fadeOutSec: number;
   /** Optional estimated BPM from audio analysis. */
   detectedBpm?: number | null;
+  /** Detected beat timestamps (seconds from start of audio file) for beat-synced cutting. */
+  beatTimesSec?: number[];
 };
 
 export type StudioAudioClip = {
@@ -428,6 +436,10 @@ export type StudioBranding = {
   showFrameBorder: boolean;
   showShimmer: boolean;
   showOutroCard: boolean;
+  /** Show an auto-generated scannable booking QR code on the outro card (defaults to true). */
+  showOutroQr?: boolean;
+  /** Short callout shown beneath the QR code on the booking end card. */
+  outroQrLabel?: string;
   /** Placement of the optional Brand Card / Hero Text overlay. Defaults to "bottom". */
   brandCardPosition?: BrandCardPosition;
   /** Normalized 0..1 anchor when brandCardPosition === "custom" (dragged on preview). */
@@ -491,7 +503,32 @@ export type StudioTemplatePreset = {
   durationSec: number;
   text: Partial<StudioTextContent>;
   branding: StudioBranding;
+  /** Extended full-template fields for "Save as My Template" reusable slot blueprints. */
+  aspectRatio?: AspectRatio;
+  fps?: ExportFps;
+  filterIntensity?: number;
+  showTemplateText?: boolean;
+  slots?: TemplateSlotSpec[];
+  presetTextLayers?: TemplateTextSpec[];
+  presetEffects?: TemplateEffectSpec[];
 };
+
+export type SafeZoneMode = "off" | "ig-reels" | "ig-story" | "tiktok" | "ig-feed";
+
+export type AutoEditVibeId =
+  | "luxury-glow"
+  | "fast-montage"
+  | "before-after"
+  | "treatment-spotlight"
+  | "soft-rose"
+  | "beat-drop";
+
+export type PlatformExportPresetId =
+  | "ig-reels"
+  | "ig-story"
+  | "ig-feed-45"
+  | "tiktok"
+  | "ig-square";
 
 export type StudioServiceOption = {
   id: string;

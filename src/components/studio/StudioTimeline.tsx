@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { getTimelineBeatTimes } from "@/lib/studio/beatSync";
 import { computeTimeline } from "@/lib/studio/templates";
 import type { SelectionTarget, StudioProject } from "@/lib/studio/types";
 
@@ -17,6 +18,7 @@ interface StudioTimelineProps {
   onFillSlotClick?: (clipId: string) => void;
   onDropFilesOnSlot?: (clipId: string, files: FileList) => void;
   onFillNextEmptySlot?: () => void;
+  onQuickBeatSnap?: () => void;
 }
 
 const LEFT_GUTTER = 62;
@@ -40,6 +42,7 @@ export function StudioTimeline({
   onFillSlotClick,
   onDropFilesOnSlot,
   onFillNextEmptySlot,
+  onQuickBeatSnap,
 }: StudioTimelineProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
@@ -83,11 +86,10 @@ export function StudioTimeline({
   const ticks: number[] = [];
   for (let s = 0; s <= Math.ceil(totalSec); s += tickStep) ticks.push(s);
 
-  const beatMarks: number[] = [];
-  if (project.music?.detectedBpm && project.music.detectedBpm >= 60) {
-    const step = 60 / project.music.detectedBpm;
-    for (let t = step; t < totalSec; t += step) beatMarks.push(t);
-  }
+  const beatMarks = useMemo(
+    () => getTimelineBeatTimes(project.music, totalSec),
+    [project.music, totalSec]
+  );
 
   const overlays = project.overlays ?? [];
   const textLayers = project.textLayers ?? [];
@@ -123,6 +125,16 @@ export function StudioTimeline({
             <span className="hidden sm:inline rounded bg-[#eef3fa] px-1.5 py-0.5 text-[10px] font-medium text-[#3b506e]">
               {project.clips.length} clip{project.clips.length === 1 ? "" : "s"}
             </span>
+          )}
+          {project.music && onQuickBeatSnap && project.clips.length > 0 && (
+            <button
+              type="button"
+              onClick={onQuickBeatSnap}
+              className="rounded-md border border-[#f5d08a] bg-[#fff7e6] px-2 py-0.5 text-[10px] font-semibold text-[#92400e] hover:bg-[#ffefc9] whitespace-nowrap"
+              title="Snap clip cuts to the detected music beats"
+            >
+              ♪ Beat Snap{project.music.detectedBpm ? ` · ${project.music.detectedBpm}` : ""}
+            </button>
           )}
         </div>
         <div className="flex items-center gap-1.5">
@@ -178,14 +190,19 @@ export function StudioTimeline({
                   {fmtTick(sec)}
                 </div>
               ))}
-              {beatMarks.map((bt, idx) => (
-                <div
-                  key={idx}
-                  className="pointer-events-none absolute bottom-0.5 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#c68f32]"
-                  style={{ left: bt * zoomPxPerSec }}
-                  title="Detected music beat"
-                />
-              ))}
+              {beatMarks.map((bt, idx) => {
+                const isBar = idx % 4 === 0;
+                return (
+                  <div
+                    key={idx}
+                    className={`pointer-events-none absolute bottom-0.5 -translate-x-1/2 rounded-full ${
+                      isBar ? "h-2 w-2 bg-[#d97706] shadow-2xs" : "h-1.5 w-1.5 bg-[#eab308]/85"
+                    }`}
+                    style={{ left: bt * zoomPxPerSec }}
+                    title={isBar ? `Bar beat · ${bt.toFixed(2)}s` : `Beat · ${bt.toFixed(2)}s`}
+                  />
+                );
+              })}
             </div>
           </div>
 

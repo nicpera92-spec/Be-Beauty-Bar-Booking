@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import {
   STUDIO_TEMPLATES,
   applyClipsToProjectSlots,
+  applyCustomTemplatePreset,
   applyTemplateTimeline,
   applyTemplateToProject,
+  buildCustomTemplatePresetFromProject,
   clearTemplateSlot,
   computeClipSourceVideoTime,
   computeCoverCrop,
@@ -23,6 +25,23 @@ import {
   parseSrtToCaptions,
 } from "./captions";
 import { SFX_PRESETS, generateSfxWavBlob } from "./sfx";
+import { AUTO_EDIT_VIBES, buildAutoEditProject } from "./autoEdit";
+import {
+  detectBeatGridFromChannelData,
+  getTimelineBeatTimes,
+  snapClipsToBeats,
+} from "./beatSync";
+import {
+  extractLocationFromAddress,
+  generateSalonSocialPack,
+  inferServiceCategory,
+} from "./captionHelper";
+import {
+  PLATFORM_EXPORT_PRESETS,
+  prepareProjectForExport,
+} from "./exportPresets";
+import { generateQrMatrix, normalizeBookingUrlForQr } from "./qrCode";
+import { detectFocalPointFromRgba } from "./smartReframe";
 import type { StudioClip, StudioMusicTrack } from "./types";
 
 function makeClip(id: string, kind: "image" | "video" = "image", sourceDuration = 0): StudioClip {
@@ -262,5 +281,261 @@ assert.ok(Math.abs(midCard.topY - (1920 - 320) / 2) < 2, "Middle brand card shou
 
 const customCard = computeBrandCardAnchor("custom", 0.3, 0.4, "top-left", true, 1080, 1920, 400, 200);
 assert.ok(customCard.topY > 500 && customCard.topY < 800, "Custom dragged brand card should track Y anchor");
+
+// 17. Booking End Card QR Code generator produces valid ISO/IEC 18004 matrices
+assert.equal(normalizeBookingUrlForQr("bbbar.co.uk"), "https://bbbar.co.uk/book");
+assert.equal(normalizeBookingUrlForQr("bbbar.co.uk/treatments"), "https://bbbar.co.uk/treatments");
+assert.equal(normalizeBookingUrlForQr("https://bbbar.co.uk/book"), "https://bbbar.co.uk/book");
+assert.equal(normalizeBookingUrlForQr(""), "https://bbbar.co.uk/book");
+
+const shortQr = generateQrMatrix("https://bbbar.co.uk");
+assert.ok(shortQr && shortQr.size >= 21 && shortQr.size % 4 === 1, "QR size should be 4*v + 17");
+// Verify top-left, top-right, bottom-left 7x7 finder pattern outer rings are dark
+assert.equal(shortQr.modules[0][0], true);
+assert.equal(shortQr.modules[0][6], true);
+assert.equal(shortQr.modules[6][0], true);
+assert.equal(shortQr.modules[0][shortQr.size - 1], true);
+assert.equal(shortQr.modules[shortQr.size - 1][0], true);
+// Longer booking URL upgrades to higher version cleanly
+const longQr = generateQrMatrix("https://bbbar.co.uk/book?service=biab-gel-nails&ref=instagram-reels-swansea");
+assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher QR version");
+
+// 18. Beat-Sync engine detects synthetic periodic pulses & snaps clip durations to beats
+{
+  const sampleRate = 8000;
+  const durationSec = 10;
+  const samples = new Float32Array(sampleRate * durationSec);
+  // Inject crisp 120 BPM (every 0.5s) bass-kick pulses
+  for (let beat = 0; beat < 20; beat++) {
+    const startIdx = Math.floor(beat * 0.5 * sampleRate);
+    for (let k = 0; k < 240 && startIdx + k < samples.length; k++) {
+      samples[startIdx + k] = Math.sin((2 * Math.PI * 100 * k) / sampleRate) * (1 - k / 240);
+    }
+  }
+  const detected = detectBeatGridFromChannelData(samples, sampleRate, durationSec);
+  assert.ok(
+    detected.bpm !== null && detected.bpm >= 114 && detected.bpm <= 126,
+    `Expected ~120 BPM from 0.5s pulses, got ${detected.bpm}`
+  );
+  assert.ok(detected.beatTimesSec.length >= 12, "Expected full beat grid");
+
+  const musicWithGrid: StudioMusicTrack = {
+    ...makeMusic(16, detected.bpm ?? 120),
+    beatTimesSec: detected.beatTimesSec,
+  };
+  const projectWithMusic = {
+    ...emptyProj,
+    clips: [makeClip("b1"), makeClip("b2"), makeClip("b3")],
+    music: musicWithGrid,
+  };
+  const timelineBeats = getTimelineBeatTimes(musicWithGrid, 10);
+  assert.ok(timelineBeats.length >= 16, "Expected timeline beat markers");
+
+  const snapped = snapClipsToBeats(projectWithMusic, 4);
+  assert.ok(snapped, "Expected beat snap to succeed");
+  assert.equal(snapped.snappedCount, 3);
+  assert.equal(snapped.project.useManualTimeline, true);
+  assert.ok(
+    Math.abs((snapped.project.clips[1].durationSec ?? 0) - snapped.beatIntervalSec) < 0.1,
+    `Clip duration (${snapped.project.clips[1].durationSec}) should match 4-beat step (${snapped.beatIntervalSec})`
+  );
+}
+
+// 19. Smart Reframe: focal point shifts cover-crop window & saliency detector finds off-center subject
+{
+  const leftCrop = computeCoverCrop(1920, 1080, 1080, 1920, 0.1, 0.5);
+  const rightCrop = computeCoverCrop(1920, 1080, 1080, 1920, 0.9, 0.5);
+  assert.ok(leftCrop.sx < rightCrop.sx, "Focal X=0.1 should crop farther left than Focal X=0.9");
+  assert.ok(leftCrop.sx >= 0 && rightCrop.sx + rightCrop.sw <= 1920 + 0.5);
+
+  // Create synthetic 64x64 RGBA buffer with neutral dark background and bright warm subject in upper-right
+  const w = 64;
+  const h = 64;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    data[i * 4] = 20;
+    data[i * 4 + 1] = 22;
+    data[i * 4 + 2] = 26;
+    data[i * 4 + 3] = 255;
+  }
+  for (let y = 10; y < 26; y++) {
+    for (let x = 42; x < 56; x++) {
+      const idx = (y * w + x) * 4;
+      // Warm skin-tone / salon highlight with edge texture
+      data[idx] = (x + y) % 2 === 0 ? 225 : 195;
+      data[idx + 1] = (x + y) % 2 === 0 ? 168 : 140;
+      data[idx + 2] = 138;
+      data[idx + 3] = 255;
+    }
+  }
+  const focal = detectFocalPointFromRgba(data, w, h);
+  assert.ok(focal.focalX > 0.58, `Expected focalX in right half, got ${focal.focalX}`);
+  assert.ok(focal.focalY < 0.45, `Expected focalY in upper half, got ${focal.focalY}`);
+}
+
+// 20. One-Tap Auto-Edit builds paced montage, trims shaky video starts, keeps top-left logo & clean brand card
+{
+  assert.ok(AUTO_EDIT_VIBES.length >= 4);
+  const clips = [
+    makeClip("ae1", "video", 8),
+    makeClip("ae2", "image", 0),
+    makeClip("ae3", "video", 6),
+  ];
+  const res = buildAutoEditProject(emptyProj, {
+    vibeId: "luxury-glow",
+    clips,
+    service: { id: "s1", name: "BIAB Gel Nails", category: "Nails", price: 38, durationMin: 60 },
+    includeText: true,
+    includeEffect: true,
+    includeOutroQr: true,
+  });
+  assert.equal(res.clipCount, 3);
+  assert.equal(res.project.useManualTimeline, true);
+  assert.equal(res.project.showTemplateText, false, "Auto-Edit must keep legacy brand card off");
+  assert.equal(res.project.branding.logoPosition, "top-left");
+  assert.equal(res.project.branding.showOutroCard, true);
+  assert.equal(res.project.branding.showOutroQr, true);
+  assert.ok(res.project.clips[0].trimStart > 0, "Shaky start trim should be applied to long video clip");
+  assert.ok((res.project.textLayers?.length ?? 0) >= 2, "Auto-Edit should add title & price text layers");
+  assert.ok((res.project.effects?.length ?? 0) >= 1, "Auto-Edit should add a subtle hero finish effect");
+}
+
+// 21. Salon Caption, Hashtag & CTA Helper
+{
+  assert.equal(extractLocationFromAddress("42 Uplands Crescent, Swansea, SA2 0PG"), "Swansea");
+  assert.equal(extractLocationFromAddress(""), "Swansea");
+  assert.equal(
+    inferServiceCategory({ name: "Russian Volume Lashes", category: "Eyes" }),
+    "lashes"
+  );
+  assert.equal(inferServiceCategory({ name: "BIAB French Tips", category: "Nails" }), "nails");
+
+  const pack = generateSalonSocialPack({
+    category: "nails",
+    tone: "luxury",
+    location: "Swansea",
+    brandName: "Be Beauty Bar",
+    bookingUrl: "bbbar.co.uk",
+    handle: "@bebeautybar",
+    customNote: "2 slots left Friday",
+    includeCta: true,
+    includeHashtags: true,
+  });
+  assert.ok(pack.fullPost.includes("bbbar.co.uk"));
+  assert.ok(pack.fullPost.includes("2 slots left Friday"));
+  assert.ok(pack.fullPost.includes("#SwanseaNails") || pack.hashtags.some((h) => h.toLowerCase().includes("swansea")));
+
+  const noTagsPack = generateSalonSocialPack({
+    category: "brows",
+    tone: "punchy",
+    location: "Swansea",
+    brandName: "Be Beauty Bar",
+    bookingUrl: "bbbar.co.uk",
+    includeCta: false,
+    includeHashtags: false,
+  });
+  assert.ok(!noTagsPack.fullPost.includes("#"), "Hashtags should be omitted when includeHashtags is false");
+}
+
+// 22. Save as My Template & re-applying custom preset preserves style & branding while filling current clips
+{
+  const styled = {
+    ...applyTemplateTimeline(emptyProj, "rose-glow"),
+    aspectRatio: "4:5" as const,
+    colorGrade: "warm-champagne" as const,
+    branding: {
+      ...emptyProj.branding,
+      brandName: "Be Beauty Bar",
+      showOutroQr: true,
+      outroQrLabel: "Scan to book your nails",
+    },
+  };
+  const preset = buildCustomTemplatePresetFromProject(styled, "My Friday Nail Style");
+  assert.equal(preset.name, "My Friday Nail Style");
+  assert.equal(preset.aspectRatio, "4:5");
+  assert.equal(preset.colorGrade, "warm-champagne");
+
+  const fresh = { ...emptyProj, clips: [makeClip("u1"), makeClip("u2")] };
+  const applied = applyCustomTemplatePreset(fresh, preset);
+  assert.equal(applied.aspectRatio, "4:5");
+  assert.equal(applied.colorGrade, "warm-champagne");
+  assert.equal(applied.branding.outroQrLabel, "Scan to book your nails");
+  assert.equal(applied.clips[0].isPlaceholder, false);
+  assert.equal(applied.clips[1].isPlaceholder, false);
+}
+
+// 23. Platform Export Presets & Export without music (keeps voiceovers & SFX, strips background music)
+{
+  assert.ok(PLATFORM_EXPORT_PRESETS.length >= 4);
+  const projectWithAllAudio = {
+    ...emptyProj,
+    clips: [makeClip("e1", "video", 6)],
+    music: makeMusic(15, 120),
+    audioTracks: [
+      {
+        id: "vo-1",
+        kind: "voiceover" as const,
+        name: "Salon Voiceover",
+        mimeType: "audio/webm",
+        blob: new Blob(["vo"]),
+        objectUrl: "blob:vo",
+        sourceDuration: 5,
+        durationSec: 5,
+        startSec: 0,
+        trimStart: 0,
+        speed: 1,
+        volume: 1,
+        fadeInSec: 0.1,
+        fadeOutSec: 0.2,
+      },
+      {
+        id: "bg-2",
+        kind: "music" as const,
+        name: "Secondary Bed",
+        mimeType: "audio/mpeg",
+        blob: new Blob(["bg"]),
+        objectUrl: "blob:bg",
+        sourceDuration: 12,
+        durationSec: 12,
+        startSec: 0,
+        trimStart: 0,
+        speed: 1,
+        volume: 0.5,
+        fadeInSec: 0.2,
+        fadeOutSec: 0.2,
+      },
+      {
+        id: "sfx-1",
+        kind: "sfx" as const,
+        name: "Whoosh",
+        mimeType: "audio/wav",
+        blob: new Blob(["sfx"]),
+        objectUrl: "blob:sfx",
+        sourceDuration: 0.6,
+        durationSec: 0.6,
+        startSec: 1.5,
+        trimStart: 0,
+        speed: 1,
+        volume: 0.8,
+        fadeInSec: 0,
+        fadeOutSec: 0,
+      },
+    ],
+  };
+
+  const withMusic = prepareProjectForExport(projectWithAllAudio, { excludeMusic: false });
+  assert.ok(withMusic.music, "Music should remain when excludeMusic is false");
+  assert.equal(withMusic.audioTracks?.length, 3);
+
+  const withoutMusic = prepareProjectForExport(projectWithAllAudio, { excludeMusic: true });
+  assert.equal(withoutMusic.music, null, "Primary music track must be stripped when excludeMusic is true");
+  assert.equal(withoutMusic.audioTracks?.length, 2, "Music audioTracks should be removed while keeping voiceover & SFX");
+  assert.deepEqual(
+    withoutMusic.audioTracks?.map((t) => t.kind),
+    ["voiceover", "sfx"]
+  );
+  // Original project must not be mutated
+  assert.ok(projectWithAllAudio.music, "Original project music must remain intact");
+}
 
 console.log("All Content Studio + CapCut engine unit tests passed!");

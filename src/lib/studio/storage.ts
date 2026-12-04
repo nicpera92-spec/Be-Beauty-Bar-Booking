@@ -11,6 +11,7 @@ const DB_VERSION = 1;
 const STORE_PROJECTS = "projects";
 const STORE_PRESETS = "presets";
 const STORE_BRAND_KIT = "brand_kit";
+const AUTOSAVE_DRAFT_ID = "__autosave_draft__";
 
 export type SavedProjectSummary = {
   id: string;
@@ -156,6 +157,7 @@ export async function listSavedProjects(): Promise<SavedProjectSummary[]> {
       s.getAll()
     );
     return (all || [])
+      .filter((p) => p.id !== AUTOSAVE_DRAFT_ID)
       .map((p) => ({
         id: p.id,
         name: p.name,
@@ -165,6 +167,48 @@ export async function listSavedProjects(): Promise<SavedProjectSummary[]> {
         updatedAt: p.updatedAt,
       }))
       .sort((a, b) => b.updatedAt - a.updatedAt);
+  } finally {
+    db.close();
+  }
+}
+
+export async function saveStudioDraft(project: StudioProject): Promise<void> {
+  const db = await openStudioDb();
+  try {
+    const record = stripUrls({ ...project, id: AUTOSAVE_DRAFT_ID });
+    await txPromise(db, STORE_PROJECTS, "readwrite", (s) => s.put(record));
+  } finally {
+    db.close();
+  }
+}
+
+export async function loadStudioDraft(): Promise<{
+  project: StudioProject;
+  updatedAt: number;
+} | null> {
+  const db = await openStudioDb();
+  try {
+    const record = await txPromise<StoredProjectRecord | undefined>(
+      db,
+      STORE_PROJECTS,
+      "readonly",
+      (s) => s.get(AUTOSAVE_DRAFT_ID)
+    );
+    if (!record) return null;
+    const hydrated = hydrateUrls({
+      ...record,
+      id: `proj-${Date.now().toString(36)}`,
+    });
+    return { project: hydrated, updatedAt: record.updatedAt };
+  } finally {
+    db.close();
+  }
+}
+
+export async function clearStudioDraft(): Promise<void> {
+  const db = await openStudioDb();
+  try {
+    await txPromise(db, STORE_PROJECTS, "readwrite", (s) => s.delete(AUTOSAVE_DRAFT_ID));
   } finally {
     db.close();
   }

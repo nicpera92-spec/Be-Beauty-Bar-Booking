@@ -16,11 +16,17 @@ import {
   renderReelFrame,
   type LoadedMediaMap,
 } from "@/lib/studio/renderer";
+import {
+  detectFocalPointForElement,
+  SAFE_ZONE_GUIDES,
+  type FocalPointResult,
+} from "@/lib/studio/smartReframe";
 import { computeTimeline, getPreviewDimensionsForAspect } from "@/lib/studio/templates";
-import type { SelectionTarget, StudioProject } from "@/lib/studio/types";
+import type { SafeZoneMode, SelectionTarget, StudioProject } from "@/lib/studio/types";
 
 export interface StudioCanvasHandle {
   captureCurrentFrameBlob: () => Promise<Blob | null>;
+  detectFocalForClip: (clipId: string) => Promise<FocalPointResult | null>;
 }
 
 interface StudioCanvasProps {
@@ -29,9 +35,13 @@ interface StudioCanvasProps {
   isPlaying: boolean;
   isMuted: boolean;
   selection: SelectionTarget;
+  safeZoneMode?: SafeZoneMode;
+  pickingFocalClipId?: string | null;
   onTimeChange: (sec: number) => void;
   onPlayingChange: (playing: boolean) => void;
   onMoveLayer?: (target: SelectionTarget, x: number, y: number) => void;
+  onPickFocalPoint?: (clipId: string, focalX: number, focalY: number) => void;
+  onCancelFocalPick?: () => void;
   onFillSlotClick?: (clipId: string) => void;
   onDropFilesOnSlot?: (clipId: string, files: FileList) => void;
 }
@@ -43,9 +53,13 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     isPlaying,
     isMuted,
     selection,
+    safeZoneMode = "off",
+    pickingFocalClipId = null,
     onTimeChange,
     onPlayingChange,
     onMoveLayer,
+    onPickFocalPoint,
+    onCancelFocalPick,
     onFillSlotClick,
     onDropFilesOnSlot,
   },
@@ -104,6 +118,11 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
         }
         canvas.toBlob((blob) => resolve(blob), "image/png");
       }),
+    detectFocalForClip: async (clipId: string) => {
+      const el = mediaRef.current.clips.get(clipId);
+      if (!el) return null;
+      return detectFocalPointForElement(el);
+    },
   }));
 
   // Sync loaded visual media (clips, logo, overlays, image stickers)
@@ -502,6 +521,12 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!canvasRef.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    if (pickingFocalClipId && onPickFocalPoint) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      const nx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+      const ny = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / rect.height));
+      onPickFocalPoint(pickingFocalClipId, Number(nx.toFixed(3)), Number(ny.toFixed(3)));
+    }
     dragStateRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -513,7 +538,18 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const st = dragStateRef.current;
-    if (!st?.active || !isDraggableSelection || !onMoveLayer || !canvasRef.current) return;
+    if (!st?.active || !canvasRef.current) return;
+
+    if (pickingFocalClipId && onPickFocalPoint) {
+      st.moved = true;
+      const rect = canvasRef.current.getBoundingClientRect();
+      const nx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+      const ny = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / rect.height));
+      onPickFocalPoint(pickingFocalClipId, Number(nx.toFixed(3)), Number(ny.toFixed(3)));
+      return;
+    }
+
+    if (!isDraggableSelection || !onMoveLayer) return;
     const dist = Math.hypot(e.clientX - st.startClientX, e.clientY - st.startClientY);
     if (dist > 4) st.moved = true;
     if (!st.moved) return;
@@ -537,10 +573,17 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     const wasTap = st && !st.moved;
     dragStateRef.current = null;
     setSnapGuides({ cx: false, cy: false });
-    if (wasTap) {
+    if (wasTap && !pickingFocalClipId) {
       onPlayingChange(!isPlaying);
     }
   };
+
+  const pickingFocalClip = useMemo(
+    () => (pickingFocalClipId ? project.clips.find((c) => c.id === pickingFocalClipId) ?? null : null),
+    [pickingFocalClipId, project.clips]
+  );
+
+  const safeZoneSpec = safeZoneMode !== "off" ? SAFE_ZONE_GUIDES[safeZoneMode] : null;
 
   // Detect if playhead is currently on an empty template placeholder slot
   const activePlaceholder = useMemo(() => {
@@ -593,9 +636,89 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           className={`block h-full w-full touch-none ${
-            isDraggableSelection ? "cursor-move" : "cursor-pointer"
+            pickingFocalClipId
+              ? "cursor-crosshair"
+              : isDraggableSelection
+                ? "cursor-move"
+                : "cursor-pointer"
           }`}
         />
+
+        {/* Preview-only Social Safe-Zone Guides (never rendered into exported video) */}
+        {safeZoneSpec && (
+          <div
+            className="pointer-events-none absolute inset-0 z-10"
+            data-safe-zone={safeZoneMode}
+          >
+            {safeZoneSpec.topPct > 0 && (
+              <div
+                className="absolute inset-x-0 top-0 border-b border-dashed border-[#fbbf24]/85 bg-[#0f172a]/35"
+                style={{ height: `${safeZoneSpec.topPct}%` }}
+              />
+            )}
+            {safeZoneSpec.bottomPct > 0 && (
+              <div
+                className="absolute inset-x-0 bottom-0 border-t border-dashed border-[#fbbf24]/85 bg-[#0f172a]/35"
+                style={{ height: `${safeZoneSpec.bottomPct}%` }}
+              />
+            )}
+            {safeZoneSpec.rightPct > 0 && (
+              <div
+                className="absolute right-0 border-l border-dashed border-[#fbbf24]/85 bg-[#0f172a]/25"
+                style={{
+                  top: `${safeZoneSpec.topPct}%`,
+                  bottom: `${safeZoneSpec.bottomPct}%`,
+                  width: `${safeZoneSpec.rightPct}%`,
+                }}
+              />
+            )}
+            {safeZoneSpec.leftPct > 0 && (
+              <div
+                className="absolute left-0 border-r border-dashed border-[#fbbf24]/85 bg-[#0f172a]/25"
+                style={{
+                  top: `${safeZoneSpec.topPct}%`,
+                  bottom: `${safeZoneSpec.bottomPct}%`,
+                  width: `${safeZoneSpec.leftPct}%`,
+                }}
+              />
+            )}
+            <div className="absolute left-1.5 top-1.5 rounded bg-[#0f172a]/80 px-1.5 py-0.5 text-[9px] font-semibold text-[#fde68a] backdrop-blur-sm">
+              {safeZoneSpec.shortLabel} Safe Zone
+            </div>
+          </div>
+        )}
+
+        {/* Focal Point Picker Crosshair */}
+        {pickingFocalClip && (
+          <>
+            <div
+              className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2"
+              style={{
+                left: `${(pickingFocalClip.focalX ?? 0.5) * 100}%`,
+                top: `${(pickingFocalClip.focalY ?? 0.5) * 100}%`,
+              }}
+            >
+              <div className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#ffffff] bg-[#ec4899]/35 shadow-[0_0_0_2px_rgba(15,23,42,0.55)]">
+                <div className="h-2 w-2 rounded-full bg-[#ffffff]" />
+              </div>
+            </div>
+            <div className="absolute bottom-2.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#fbcfe8] bg-[#ffffff]/95 px-3 py-1 text-[10px] font-semibold text-[#9d174d] shadow-md backdrop-blur-sm whitespace-nowrap">
+              <span>Tap subject to set focus</span>
+              {onCancelFocalPick && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCancelFocalPick();
+                  }}
+                  className="rounded-full bg-[#ec4899] px-2 py-0.5 text-[9px] font-bold text-[#ffffff]"
+                >
+                  Done
+                </button>
+              )}
+            </div>
+          </>
+        )}
 
         {/* Center snap guides while dragging text/sticker/overlay */}
         {snapGuides.cx && (
@@ -606,14 +729,14 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
         )}
 
         {/* Drag hint when a layer is selected */}
-        {isDraggableSelection && (
+        {isDraggableSelection && !pickingFocalClip && (
           <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-[#ffffff]/95 px-2.5 py-0.5 text-[10px] font-semibold text-[#6d28d9] backdrop-blur-sm border border-[#ddd6fe] shadow-sm whitespace-nowrap">
             Drag on video to reposition
           </div>
         )}
 
         {/* Interactive pill to fill the active empty template slot */}
-        {activePlaceholder && !isDraggableSelection && onFillSlotClick && (
+        {activePlaceholder && !isDraggableSelection && !pickingFocalClip && onFillSlotClick && (
           <button
             type="button"
             onClick={(e) => {
@@ -630,7 +753,7 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
         )}
 
         {/* Subtle center play badge when paused and empty/idle */}
-        {!isPlaying && !isDraggableSelection && !activePlaceholder && (
+        {!isPlaying && !isDraggableSelection && !activePlaceholder && !pickingFocalClip && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#ffffff]/80 bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-[#ffffff] backdrop-blur-md shadow-[0_8px_24px_rgba(124,58,237,0.45)]">
               <svg className="h-5 w-5 translate-x-0.5" fill="currentColor" viewBox="0 0 24 24">

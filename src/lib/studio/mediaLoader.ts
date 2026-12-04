@@ -1,4 +1,5 @@
-import { decodeAudioBlob, estimateBpmFromBuffer } from "./audio";
+import { decodeAudioBlob } from "./audio";
+import { detectBeatGridFromBuffer } from "./beatSync";
 import type { LoadedMediaMap } from "./renderer";
 import type {
   StudioAudioClip,
@@ -330,7 +331,7 @@ export async function createMusicFromFile(file: File): Promise<StudioMusicTrack>
   const objectUrl = URL.createObjectURL(file);
   try {
     const decoded = await decodeAudioBlob(file);
-    const detectedBpm = estimateBpmFromBuffer(decoded);
+    const beatGrid = detectBeatGridFromBuffer(decoded);
     return {
       id: `music-${Date.now().toString(36)}`,
       name: file.name,
@@ -342,7 +343,8 @@ export async function createMusicFromFile(file: File): Promise<StudioMusicTrack>
       volume: 0.85,
       fadeInSec: 0.8,
       fadeOutSec: 1.4,
-      detectedBpm,
+      detectedBpm: beatGrid.bpm,
+      beatTimesSec: beatGrid.beatTimesSec,
     };
   } catch (err) {
     URL.revokeObjectURL(objectUrl);

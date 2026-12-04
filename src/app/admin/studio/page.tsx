@@ -61,6 +61,7 @@ export default function AdminStudioPage() {
   const [services, setServices] = useState<StudioServiceOption[]>([]);
   const [businessName, setBusinessName] = useState<string | undefined>(undefined);
   const [instagramHandle, setInstagramHandle] = useState<string | undefined>(undefined);
+  const [businessAddress, setBusinessAddress] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     const token = consumeAuthHandoffIfPresent();
@@ -143,6 +144,9 @@ export default function AdminStudioPage() {
           const handle = s.instagramHandle.trim();
           setInstagramHandle(handle.startsWith("@") ? handle : `@${handle}`);
         }
+        if (typeof s.businessAddress === "string" && s.businessAddress.trim()) {
+          setBusinessAddress(s.businessAddress.trim());
+        }
       })
       .catch(() => {});
 
@@ -164,6 +168,7 @@ export default function AdminStudioPage() {
       services={services}
       businessName={businessName}
       instagramHandle={instagramHandle}
+      businessAddress={businessAddress}
     />
   );
 }

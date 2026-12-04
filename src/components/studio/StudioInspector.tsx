@@ -1,6 +1,7 @@
 "use client";
 
 import { EffectPreviewThumb } from "./EffectPreviewThumb";
+import { FOCAL_PRESET_POINTS } from "@/lib/studio/smartReframe";
 import type {
   BlendMode,
   ClipAnimIn,
@@ -241,6 +242,9 @@ interface StudioInspectorProps {
   onDeleteAudioClip: (id: string) => void;
   onFillOrReplaceClip?: (clipId: string) => void;
   onClearSlot?: (clipId: string) => void;
+  pickingFocalClipId?: string | null;
+  onTogglePickFocal?: (clipId: string) => void;
+  onAutoFocusClip?: (clipId: string) => void;
 }
 
 const INPUT_CLS =
@@ -311,6 +315,9 @@ export function StudioInspector({
   onDeleteAudioClip,
   onFillOrReplaceClip,
   onClearSlot,
+  pickingFocalClipId,
+  onTogglePickFocal,
+  onAutoFocusClip,
 }: StudioInspectorProps) {
   if (selection.kind === "none") {
     return (
@@ -674,6 +681,78 @@ export function StudioInspector({
             />
           </div>
         </div>
+
+        {/* Smart Reframe / Focal Point */}
+        {!clip.isPlaceholder && (
+          <div className={CARD_CLS}>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+                Smart Reframe Focus
+              </span>
+              <span className="font-mono text-[10px] text-[#526580]">
+                {Math.round((clip.focalX ?? 0.5) * 100)}%, {Math.round((clip.focalY ?? 0.5) * 100)}%
+                {clip.focalSource === "auto-face"
+                  ? " · Face"
+                  : clip.focalSource === "auto-saliency"
+                    ? " · Auto"
+                    : clip.focalSource === "manual"
+                      ? " · Custom"
+                      : ""}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {onAutoFocusClip && (
+                <button
+                  type="button"
+                  onClick={() => onAutoFocusClip(clip.id)}
+                  className="rounded-lg border border-[#c4b5fd] bg-[#f5f3ff] px-2 py-1.5 text-[10px] font-semibold text-[#5b21b6] hover:bg-[#ede9fe]"
+                >
+                  ✦ Auto-Focus
+                </button>
+              )}
+              {onTogglePickFocal && (
+                <button
+                  type="button"
+                  onClick={() => onTogglePickFocal(clip.id)}
+                  className={`rounded-lg px-2 py-1.5 text-[10px] font-semibold ${
+                    pickingFocalClipId === clip.id
+                      ? "bg-[#ec4899] text-[#ffffff]"
+                      : "border border-[#d5e0ef] bg-[#ffffff] text-[#1e3a5f] hover:border-[#1e3a5f]"
+                  }`}
+                >
+                  {pickingFocalClipId === clip.id ? "✓ Picking on Video" : "◎ Tap Video"}
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {FOCAL_PRESET_POINTS.map((pt) => {
+                const active =
+                  Math.abs((clip.focalX ?? 0.5) - pt.x) < 0.04 &&
+                  Math.abs((clip.focalY ?? 0.5) - pt.y) < 0.04;
+                return (
+                  <button
+                    key={pt.label}
+                    type="button"
+                    onClick={() =>
+                      onUpdateClip(clip.id, {
+                        focalX: pt.x,
+                        focalY: pt.y,
+                        focalSource: pt.x === 0.5 && pt.y === 0.5 ? undefined : "manual",
+                      })
+                    }
+                    className={`rounded py-1 text-[10px] font-semibold transition ${
+                      active
+                        ? "bg-[#1e3a5f] text-[#ffffff]"
+                        : "border border-[#dce5f2] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                    }`}
+                  >
+                    {pt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Animations & Motion */}
         <div className={CARD_CLS}>

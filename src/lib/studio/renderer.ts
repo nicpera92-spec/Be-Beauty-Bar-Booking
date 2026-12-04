@@ -8,6 +8,7 @@ import {
   drawVideoEffectLayer,
   getCameraShakeOffset,
 } from "./capcutEffects";
+import { drawQrCodeOnCanvas, normalizeBookingUrlForQr } from "./qrCode";
 import {
   computeClipSourceVideoTime,
   computeCoverCrop,
@@ -152,7 +153,9 @@ function drawClipMedia(
   progress: number,
   motion: Exclude<MotionStyle, "auto">,
   intensity: MotionIntensity,
-  extraScale = 1
+  extraScale = 1,
+  focalX = 0.5,
+  focalY = 0.5
 ) {
   const p = easeInOutCubic(progress);
   const delta = motionScaleDelta(intensity);
@@ -177,21 +180,21 @@ function drawClipMedia(
 
   scale *= extraScale;
 
-  const crop = computeCoverCrop(source.w, source.h, dw, dh);
+  const crop = computeCoverCrop(source.w, source.h, dw, dh, focalX, focalY);
   const zoomedW = crop.sw / scale;
   const zoomedH = crop.sh / scale;
-  const maxOffsetX = (source.w - zoomedW) / 2;
-  const maxOffsetY = (source.h - zoomedH) / 2;
+  const maxOffsetX = Math.max(0, source.w - zoomedW);
+  const maxOffsetY = Math.max(0, source.h - zoomedH);
 
-  const cx = source.w / 2 + panX * source.w * 0.25;
-  const cy = source.h / 2 + panY * source.h * 0.25;
+  const cx = crop.sx + crop.sw / 2 + panX * source.w * 0.25;
+  const cy = crop.sy + crop.sh / 2 + panY * source.h * 0.25;
 
-  const sx = Math.max(0, Math.min(source.w - zoomedW, cx - zoomedW / 2));
-  const sy = Math.max(0, Math.min(source.h - zoomedH, cy - zoomedH / 2));
+  const sx = Math.max(0, Math.min(maxOffsetX, cx - zoomedW / 2));
+  const sy = Math.max(0, Math.min(maxOffsetY, cy - zoomedH / 2));
 
   // Clamp defensively if zoom is tiny
-  const finalSx = Number.isFinite(sx) ? Math.max(0, Math.min(maxOffsetX * 2, sx)) : crop.sx;
-  const finalSy = Number.isFinite(sy) ? Math.max(0, Math.min(maxOffsetY * 2, sy)) : crop.sy;
+  const finalSx = Number.isFinite(sx) ? sx : crop.sx;
+  const finalSy = Number.isFinite(sy) ? sy : crop.sy;
 
   ctx.save();
   ctx.beginPath();
@@ -1015,70 +1018,258 @@ function drawOutroCard(
   ctx.globalAlpha = p;
 
   const hasLogo = Boolean(media.logo && project.branding.logoPosition !== "hidden");
-  if (hasLogo) {
-    drawLogo(ctx, media.logo, project, w, h, true);
-  } else {
-    // Luxury monogram crest when no logo image uploaded
-    const initials = brandName
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase() ?? "")
-      .join("") || "BB";
-    const crestY = h * 0.36;
-    const r = 82 * s;
-    ctx.strokeStyle = rgba(accentColor, 0.85);
-    ctx.lineWidth = Math.max(2, 3 * s);
-    ctx.beginPath();
-    ctx.arc(w / 2, crestY, r, 0, Math.PI * 2);
-    ctx.stroke();
+  const showQr =
+    project.branding.showOutroQr !== false && Boolean((bookingUrl || "").trim());
+  const isLandscape = w > h * 1.15;
+  const qrUrl = showQr ? normalizeBookingUrlForQr(bookingUrl) : "";
+  const qrLabel = (project.branding.outroQrLabel || "Scan to book online").trim();
 
-    ctx.font = `600 ${Math.round(64 * s)}px ${fonts.display}`;
-    ctx.fillStyle = accentColor;
+  if (showQr && isLandscape) {
+    // Landscape (16:9): Brand identity left, scannable QR card right
+    const leftX = w * 0.34;
+    const rightX = w * 0.74;
+    const lift = (1 - p) * 20 * s;
+
+    if (hasLogo && media.logo) {
+      const box = Math.round(112 * s);
+      const ratio = media.logo.naturalWidth / Math.max(1, media.logo.naturalHeight);
+      const lw = ratio >= 1 ? box : box * ratio;
+      const lh = ratio >= 1 ? box / ratio : box;
+      const lx = leftX - lw / 2;
+      const ly = h * 0.28 - lh / 2 + lift;
+      ctx.save();
+      drawRoundedRect(ctx, lx, ly, lw, lh, Math.min(lw, lh) * 0.2);
+      ctx.clip();
+      ctx.drawImage(media.logo, lx, ly, lw, lh);
+      ctx.restore();
+    }
+
+    const titleY = h * 0.49 + lift;
+    ctx.font = `600 ${Math.round(52 * s)}px ${fonts.display}`;
+    ctx.fillStyle = textColor;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(initials, w / 2, crestY + 4 * s);
-  }
+    ctx.fillText(brandName || "Be Beauty Bar", leftX, titleY);
 
-  const lift = (1 - p) * 26 * s;
-  const titleY = h * 0.52 + lift;
-  ctx.font = `600 ${Math.round(78 * s)}px ${fonts.display}`;
-  ctx.fillStyle = textColor;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(brandName || "Be Beauty Bar", w / 2, titleY);
+    const lineW = 100 * s * p;
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = Math.max(2, 2.2 * s);
+    ctx.beginPath();
+    ctx.moveTo(leftX - lineW / 2, titleY + 40 * s);
+    ctx.lineTo(leftX + lineW / 2, titleY + 40 * s);
+    ctx.stroke();
 
-  const lineW = 140 * s * p;
-  ctx.strokeStyle = accentColor;
-  ctx.lineWidth = Math.max(2, 2.5 * s);
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - lineW / 2, titleY + 62 * s);
-  ctx.lineTo(w / 2 + lineW / 2, titleY + 62 * s);
-  ctx.stroke();
+    const ctaLine = project.text.ctaText.trim() || `BOOK ONLINE · ${bookingUrl.toUpperCase()}`;
+    ctx.font = `500 ${Math.round(21 * s)}px ${fonts.body}`;
+    ctx.fillStyle = rgba(textColor, 0.9);
+    drawSpacedText(ctx, ctaLine.toUpperCase(), leftX, titleY + 86 * s, 2.5 * s);
 
-  if (project.text.priceBadge.trim()) {
-    ctx.font = `500 ${Math.round(32 * s)}px ${fonts.body}`;
-    ctx.fillStyle = accentColor;
+    if (handle.trim()) {
+      ctx.font = `400 ${Math.round(20 * s)}px ${fonts.body}`;
+      ctx.fillStyle = rgba(accentColor, 0.92);
+      ctx.fillText(handle.trim(), leftX, titleY + 128 * s);
+    }
+
+    const qrSize = Math.round(Math.min(h * 0.46, w * 0.22));
+    const qrX = rightX - qrSize / 2;
+    const qrY = h * 0.46 - qrSize / 2 + lift;
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+    ctx.shadowBlur = 24 * s;
+    drawQrCodeOnCanvas(ctx, qrUrl, qrX, qrY, qrSize, {
+      fgColor: "#0b1220",
+      bgColor: "#ffffff",
+      borderRadius: Math.round(qrSize * 0.08),
+    });
+    ctx.restore();
+    drawRoundedRect(ctx, qrX - 3 * s, qrY - 3 * s, qrSize + 6 * s, qrSize + 6 * s, Math.round(qrSize * 0.09));
+    ctx.strokeStyle = rgba(accentColor, 0.72);
+    ctx.lineWidth = Math.max(1.5, 2 * s);
+    ctx.stroke();
+
+    ctx.font = `600 ${Math.round(18 * s)}px ${fonts.body}`;
+    ctx.fillStyle = rgba(accentColor, 0.95);
     ctx.textAlign = "center";
-    ctx.fillText(project.text.priceBadge.trim(), w / 2, titleY + 118 * s);
-  }
+    ctx.fillText(qrLabel.toUpperCase(), rightX, qrY + qrSize + 30 * s);
+  } else if (showQr) {
+    // Portrait / Square (9:16, 4:5, 1:1): Balanced stacked luxury card + scannable QR code
+    const isCompactH = h < w * 1.15;
+    const lift = (1 - p) * 24 * s;
 
-  const ctaLine = project.text.ctaText.trim() || `BOOK ONLINE · ${bookingUrl.toUpperCase()}`;
-  ctx.font = `500 ${Math.round(28 * s)}px ${fonts.body}`;
-  ctx.fillStyle = rgba(textColor, 0.9);
-  drawSpacedText(
-    ctx,
-    ctaLine.toUpperCase(),
-    w / 2,
-    titleY + (project.text.priceBadge.trim() ? 180 : 134) * s,
-    4 * s
-  );
+    if (hasLogo && media.logo) {
+      const maxDim = Math.round((isCompactH ? 132 : 168) * s);
+      const ratio = media.logo.naturalWidth / Math.max(1, media.logo.naturalHeight);
+      const lw = ratio >= 1 ? maxDim : maxDim * ratio;
+      const lh = ratio >= 1 ? maxDim / ratio : maxDim;
+      const lx = w / 2 - lw / 2;
+      const ly = h * (isCompactH ? 0.14 : 0.21) - lh / 2 + lift;
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.4)";
+      ctx.shadowBlur = 18 * s;
+      drawRoundedRect(ctx, lx, ly, lw, lh, Math.min(lw, lh) * 0.22);
+      ctx.clip();
+      ctx.drawImage(media.logo, lx, ly, lw, lh);
+      ctx.restore();
+      drawRoundedRect(ctx, lx, ly, lw, lh, Math.min(lw, lh) * 0.22);
+      ctx.strokeStyle = rgba(accentColor, 0.45);
+      ctx.lineWidth = Math.max(1.2, 2 * s);
+      ctx.stroke();
+    } else {
+      const initials =
+        brandName
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((part) => part[0]?.toUpperCase() ?? "")
+          .join("") || "BB";
+      const crestY = h * (isCompactH ? 0.16 : 0.22) + lift;
+      const r = (isCompactH ? 54 : 68) * s;
+      ctx.strokeStyle = rgba(accentColor, 0.85);
+      ctx.lineWidth = Math.max(2, 3 * s);
+      ctx.beginPath();
+      ctx.arc(w / 2, crestY, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = `600 ${Math.round((isCompactH ? 42 : 52) * s)}px ${fonts.display}`;
+      ctx.fillStyle = accentColor;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(initials, w / 2, crestY + 3 * s);
+    }
 
-  if (handle.trim()) {
-    ctx.font = `400 ${Math.round(28 * s)}px ${fonts.body}`;
-    ctx.fillStyle = rgba(accentColor, 0.9);
+    const titleY = h * (isCompactH ? 0.31 : 0.36) + lift;
+    ctx.font = `600 ${Math.round((isCompactH ? 58 : 70) * s)}px ${fonts.display}`;
+    ctx.fillStyle = textColor;
     ctx.textAlign = "center";
-    ctx.fillText(handle.trim(), w / 2, titleY + (project.text.priceBadge.trim() ? 236 : 194) * s);
+    ctx.textBaseline = "middle";
+    ctx.fillText(brandName || "Be Beauty Bar", w / 2, titleY);
+
+    const lineW = 132 * s * p;
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = Math.max(2, 2.5 * s);
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - lineW / 2, titleY + (isCompactH ? 42 : 52) * s);
+    ctx.lineTo(w / 2 + lineW / 2, titleY + (isCompactH ? 42 : 52) * s);
+    ctx.stroke();
+
+    const hasPrice = Boolean(project.text.priceBadge.trim());
+    if (hasPrice) {
+      ctx.font = `600 ${Math.round((isCompactH ? 26 : 30) * s)}px ${fonts.body}`;
+      ctx.fillStyle = accentColor;
+      ctx.fillText(project.text.priceBadge.trim(), w / 2, titleY + (isCompactH ? 76 : 94) * s);
+    }
+
+    const qrSize = Math.round(Math.min(w * (isCompactH ? 0.32 : 0.36), h * (isCompactH ? 0.30 : 0.21)));
+    const qrX = Math.round(w / 2 - qrSize / 2);
+    const qrY = Math.round(
+      titleY + (isCompactH ? (hasPrice ? 104 : 74) : hasPrice ? 136 : 96) * s
+    );
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.38)";
+    ctx.shadowBlur = 28 * s;
+    ctx.shadowOffsetY = 8 * s;
+    drawQrCodeOnCanvas(ctx, qrUrl, qrX, qrY, qrSize, {
+      fgColor: "#0b1220",
+      bgColor: "#ffffff",
+      borderRadius: Math.round(qrSize * 0.08),
+    });
+    ctx.restore();
+
+    drawRoundedRect(
+      ctx,
+      qrX - 4 * s,
+      qrY - 4 * s,
+      qrSize + 8 * s,
+      qrSize + 8 * s,
+      Math.round(qrSize * 0.09)
+    );
+    ctx.strokeStyle = rgba(accentColor, 0.72);
+    ctx.lineWidth = Math.max(1.5, 2.2 * s);
+    ctx.stroke();
+
+    const afterQrY = qrY + qrSize + (isCompactH ? 34 : 46) * s;
+    ctx.font = `600 ${Math.round((isCompactH ? 22 : 25) * s)}px ${fonts.body}`;
+    ctx.fillStyle = rgba(accentColor, 0.95);
+    drawSpacedText(ctx, qrLabel.toUpperCase(), w / 2, afterQrY, 3 * s);
+
+    const urlDisplay = (bookingUrl || "bbbar.co.uk").trim().replace(/^https?:\/\//i, "").toUpperCase();
+    ctx.font = `500 ${Math.round((isCompactH ? 22 : 26) * s)}px ${fonts.body}`;
+    ctx.fillStyle = rgba(textColor, 0.9);
+    drawSpacedText(ctx, urlDisplay, w / 2, afterQrY + (isCompactH ? 34 : 42) * s, 3.2 * s);
+
+    if (handle.trim()) {
+      ctx.font = `400 ${Math.round((isCompactH ? 21 : 25) * s)}px ${fonts.body}`;
+      ctx.fillStyle = rgba(textColor, 0.72);
+      ctx.textAlign = "center";
+      ctx.fillText(handle.trim(), w / 2, afterQrY + (isCompactH ? 66 : 84) * s);
+    }
+  } else {
+    // Classic Outro Card without QR
+    if (hasLogo) {
+      drawLogo(ctx, media.logo, project, w, h, true);
+    } else {
+      const initials =
+        brandName
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((part) => part[0]?.toUpperCase() ?? "")
+          .join("") || "BB";
+      const crestY = h * 0.36;
+      const r = 82 * s;
+      ctx.strokeStyle = rgba(accentColor, 0.85);
+      ctx.lineWidth = Math.max(2, 3 * s);
+      ctx.beginPath();
+      ctx.arc(w / 2, crestY, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = `600 ${Math.round(64 * s)}px ${fonts.display}`;
+      ctx.fillStyle = accentColor;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(initials, w / 2, crestY + 4 * s);
+    }
+
+    const lift = (1 - p) * 26 * s;
+    const titleY = h * 0.52 + lift;
+    ctx.font = `600 ${Math.round(78 * s)}px ${fonts.display}`;
+    ctx.fillStyle = textColor;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(brandName || "Be Beauty Bar", w / 2, titleY);
+
+    const lineW = 140 * s * p;
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = Math.max(2, 2.5 * s);
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - lineW / 2, titleY + 62 * s);
+    ctx.lineTo(w / 2 + lineW / 2, titleY + 62 * s);
+    ctx.stroke();
+
+    if (project.text.priceBadge.trim()) {
+      ctx.font = `500 ${Math.round(32 * s)}px ${fonts.body}`;
+      ctx.fillStyle = accentColor;
+      ctx.textAlign = "center";
+      ctx.fillText(project.text.priceBadge.trim(), w / 2, titleY + 118 * s);
+    }
+
+    const ctaLine = project.text.ctaText.trim() || `BOOK ONLINE · ${bookingUrl.toUpperCase()}`;
+    ctx.font = `500 ${Math.round(28 * s)}px ${fonts.body}`;
+    ctx.fillStyle = rgba(textColor, 0.9);
+    drawSpacedText(
+      ctx,
+      ctaLine.toUpperCase(),
+      w / 2,
+      titleY + (project.text.priceBadge.trim() ? 180 : 134) * s,
+      4 * s
+    );
+
+    if (handle.trim()) {
+      ctx.font = `400 ${Math.round(28 * s)}px ${fonts.body}`;
+      ctx.fillStyle = rgba(accentColor, 0.9);
+      ctx.textAlign = "center";
+      ctx.fillText(handle.trim(), w / 2, titleY + (project.text.priceBadge.trim() ? 236 : 194) * s);
+    }
   }
 
   ctx.restore();
@@ -1108,7 +1299,20 @@ function drawBeforeAfterSegment(
     const midY = Math.round(h / 2);
     // Top half: BEFORE
     if (beforeSrc) {
-      drawClipMedia(ctx, beforeSrc, 0, 0, w, midY, p, "zoom-in", project.motionIntensity);
+      drawClipMedia(
+        ctx,
+        beforeSrc,
+        0,
+        0,
+        w,
+        midY,
+        p,
+        "zoom-in",
+        project.motionIntensity,
+        1,
+        beforeClip?.focalX ?? 0.5,
+        beforeClip?.focalY ?? 0.5
+      );
     } else {
       ctx.fillStyle = backgroundColor;
       ctx.fillRect(0, 0, w, midY);
@@ -1119,7 +1323,20 @@ function drawBeforeAfterSegment(
     if (afterSrc) {
       ctx.save();
       ctx.globalAlpha = revealP;
-      drawClipMedia(ctx, afterSrc, 0, midY, w, h - midY, p, "zoom-out", project.motionIntensity);
+      drawClipMedia(
+        ctx,
+        afterSrc,
+        0,
+        midY,
+        w,
+        h - midY,
+        p,
+        "zoom-out",
+        project.motionIntensity,
+        1,
+        afterClip?.focalX ?? 0.5,
+        afterClip?.focalY ?? 0.5
+      );
       ctx.restore();
     } else {
       ctx.fillStyle = backgroundColor;
@@ -1162,7 +1379,20 @@ function drawBeforeAfterSegment(
 
   // Curtain reveal mode: hold BEFORE (0..0.28), sweep gold curtain (0.28..0.68), showcase AFTER (0.68..1)
   if (beforeSrc) {
-    drawClipMedia(ctx, beforeSrc, 0, 0, w, h, p, "zoom-in", project.motionIntensity);
+    drawClipMedia(
+      ctx,
+      beforeSrc,
+      0,
+      0,
+      w,
+      h,
+      p,
+      "zoom-in",
+      project.motionIntensity,
+      1,
+      beforeClip?.focalX ?? 0.5,
+      beforeClip?.focalY ?? 0.5
+    );
   }
 
   const sweepRaw = (p - 0.26) / 0.4;
@@ -1174,7 +1404,20 @@ function drawBeforeAfterSegment(
     ctx.beginPath();
     ctx.rect(0, 0, splitX, h);
     ctx.clip();
-    drawClipMedia(ctx, afterSrc, 0, 0, w, h, p, "zoom-out", project.motionIntensity);
+    drawClipMedia(
+      ctx,
+      afterSrc,
+      0,
+      0,
+      w,
+      h,
+      p,
+      "zoom-out",
+      project.motionIntensity,
+      1,
+      afterClip?.focalX ?? 0.5,
+      afterClip?.focalY ?? 0.5
+    );
     ctx.restore();
   }
 

@@ -10,6 +10,7 @@ import type {
   StudioEffectLayer,
   StudioProject,
   StudioTemplateMeta,
+  StudioTemplatePreset,
   StudioTextLayer,
   TemplateId,
   TemplateSlotSpec,
@@ -1475,25 +1476,32 @@ export function splitClipAtTime(
 
 /**
  * Computes source cover-crop rectangle so any aspect ratio fills targetW x targetH cleanly.
+ * Optional focalX/focalY (0..1) centers the crop on the subject (face, nails, lashes) safely clamped inside bounds.
  */
 export function computeCoverCrop(
   srcW: number,
   srcH: number,
   targetW: number,
-  targetH: number
+  targetH: number,
+  focalX = 0.5,
+  focalY = 0.5
 ): { sx: number; sy: number; sw: number; sh: number } {
   const safeSrcW = Math.max(1, srcW);
   const safeSrcH = Math.max(1, srcH);
+  const fx = Number.isFinite(focalX) ? Math.max(0, Math.min(1, focalX)) : 0.5;
+  const fy = Number.isFinite(focalY) ? Math.max(0, Math.min(1, focalY)) : 0.5;
   const srcRatio = safeSrcW / safeSrcH;
   const targetRatio = targetW / targetH;
 
   if (srcRatio > targetRatio) {
     const sw = safeSrcH * targetRatio;
-    const sx = (safeSrcW - sw) / 2;
+    const rawSx = fx * safeSrcW - sw / 2;
+    const sx = Math.max(0, Math.min(safeSrcW - sw, rawSx));
     return { sx, sy: 0, sw, sh: safeSrcH };
   }
   const sh = safeSrcW / targetRatio;
-  const sy = (safeSrcH - sh) / 2;
+  const rawSy = fy * safeSrcH - sh / 2;
+  const sy = Math.max(0, Math.min(safeSrcH - sh, rawSy));
   return { sx: 0, sy, sw: safeSrcW, sh };
 }
 
@@ -1573,10 +1581,180 @@ export function createDefaultProject(opts?: {
       showFrameBorder: false,
       showShimmer: meta.defaults.showShimmer,
       showOutroCard: meta.defaults.showOutroCard,
+      showOutroQr: true,
+      outroQrLabel: "Scan to book online",
       brandCardPosition: "bottom",
       brandCardX: 0.5,
       brandCardY: 0.8,
       ...opts?.brandingOverride,
     },
+  };
+}
+
+/**
+ * Captures the current project's slot timings, transitions, look, branding, text & effects
+ * as a reusable "My Template" blueprint (without storing personal video blobs).
+ */
+export function buildCustomTemplatePresetFromProject(
+  project: StudioProject,
+  name: string
+): StudioTemplatePreset {
+  const tl = computeTimeline(project);
+  const clipDurByIdx = new Map<number, number>();
+  for (const seg of tl.segments) {
+    if (seg.kind === "clip") clipDurByIdx.set(seg.clipIndex, seg.durationSec);
+  }
+
+  const slots: TemplateSlotSpec[] =
+    project.clips.length > 0
+      ? project.clips.map((clip, idx) => ({
+          label: clip.slotLabel || (clip.caption ? clip.caption : `Shot ${idx + 1}`),
+          hint: clip.slotHint || (clip.kind === "video" ? "Photo or short video" : "Photo or clip"),
+          durationSec: Number(Math.max(0.6, clip.durationSec ?? clipDurByIdx.get(idx) ?? 2.6).toFixed(2)),
+          transitionIn: idx === 0 ? "none" : clip.transitionIn ?? project.transition,
+          transitionDurationSec: idx === 0 ? 0 : clip.transitionDurationSec ?? 0.5,
+          motion: clip.motion === "auto" ? undefined : clip.motion,
+          animIn: clip.animIn,
+          caption: clip.caption,
+        }))
+      : getTemplateMeta(project.templateId).slots;
+
+  const presetTextLayers = (project.textLayers ?? []).slice(0, 6).map((t) => ({
+    text: t.text,
+    startSec: t.startSec,
+    durationSec: t.durationSec,
+    x: t.x,
+    y: t.y,
+    fontFamily: t.fontFamily,
+    fontSize: t.fontSize,
+    bold: t.bold,
+    italic: t.italic,
+    uppercase: t.uppercase,
+    letterSpacing: t.letterSpacing,
+    color: t.color,
+    strokeColor: t.strokeColor,
+    strokeWidth: t.strokeWidth,
+    bgColor: t.bgColor,
+    bgOpacity: t.bgOpacity,
+    glowColor: t.glowColor,
+    animation: t.animation,
+  }));
+
+  const presetEffects = (project.effects ?? []).slice(0, 4).map((e) => ({
+    type: e.type,
+    name: e.name,
+    startSec: e.startSec,
+    durationSec: e.durationSec,
+    intensity: e.intensity,
+    speed: e.speed,
+  }));
+
+  return {
+    id: `preset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    name: name.trim() || "My Salon Template",
+    createdAt: Date.now(),
+    templateId: project.templateId,
+    transition: project.transition,
+    motionIntensity: project.motionIntensity,
+    colorGrade: project.colorGrade,
+    timingMode: project.timingMode,
+    durationSec: project.durationSec,
+    aspectRatio: project.aspectRatio ?? "9:16",
+    fps: project.fps ?? 30,
+    filterIntensity: project.filterIntensity ?? 1,
+    showTemplateText: project.showTemplateText ?? false,
+    text: { ...project.text },
+    branding: { ...project.branding },
+    slots,
+    presetTextLayers,
+    presetEffects,
+  };
+}
+
+/**
+ * Applies a saved "My Template" blueprint onto the current project.
+ * Existing real clips fill the saved slots in order; any remaining slots become tappable placeholders.
+ */
+export function applyCustomTemplatePreset(
+  project: StudioProject,
+  preset: StudioTemplatePreset
+): StudioProject {
+  const realClips = project.clips.filter((c) => !c.isPlaceholder);
+  const stamp = Date.now().toString(36);
+  const slots = preset.slots && preset.slots.length > 0 ? preset.slots : null;
+
+  const nextClips: StudioClip[] = slots
+    ? slots.map((slot, idx) => {
+        const placeholder = createPlaceholderClip(slot, idx, preset.templateId);
+        const existing = realClips[idx];
+        return existing ? fillTemplateSlot(placeholder, existing) : placeholder;
+      })
+    : project.clips;
+
+  if (slots && realClips.length > slots.length) {
+    for (let i = slots.length; i < realClips.length; i++) {
+      nextClips.push(realClips[i]);
+    }
+  }
+
+  const userTextLayers = (project.textLayers ?? []).filter((t) => !t.templateGenerated);
+  const presetTextLayers: StudioTextLayer[] = (preset.presetTextLayers ?? []).map((spec, idx) => ({
+    id: `my-tpl-txt-${idx}-${stamp}`,
+    text: spec.text,
+    startSec: spec.startSec,
+    durationSec: spec.durationSec,
+    x: spec.x,
+    y: spec.y,
+    fontFamily: spec.fontFamily,
+    fontSize: spec.fontSize,
+    bold: spec.bold ?? true,
+    italic: spec.italic ?? false,
+    uppercase: spec.uppercase ?? false,
+    letterSpacing: spec.letterSpacing ?? 1,
+    align: "center",
+    color: spec.color,
+    strokeColor: spec.strokeColor ?? "#000000",
+    strokeWidth: spec.strokeWidth ?? 0,
+    bgColor: spec.bgColor ?? "#080b12",
+    bgOpacity: spec.bgOpacity ?? 0.45,
+    shadow: true,
+    glowColor: spec.glowColor,
+    rotation: 0,
+    opacity: 1,
+    animation: spec.animation,
+    templateGenerated: true,
+  }));
+
+  const userEffects = (project.effects ?? []).filter((e) => !e.templateGenerated);
+  const presetEffects: StudioEffectLayer[] = (preset.presetEffects ?? []).map((spec, idx) => ({
+    id: `my-tpl-fx-${idx}-${stamp}`,
+    type: spec.type,
+    name: spec.name,
+    startSec: spec.startSec,
+    durationSec: spec.durationSec,
+    intensity: spec.intensity,
+    speed: spec.speed,
+    templateGenerated: true,
+  }));
+
+  return {
+    ...project,
+    templateId: preset.templateId,
+    aspectRatio: preset.aspectRatio ?? project.aspectRatio ?? "9:16",
+    fps: preset.fps ?? project.fps ?? 30,
+    transition: preset.transition,
+    motionIntensity: preset.motionIntensity,
+    colorGrade: preset.colorGrade,
+    filterIntensity: preset.filterIntensity ?? project.filterIntensity ?? 1,
+    timingMode: preset.timingMode,
+    durationSec: preset.durationSec,
+    useManualTimeline: slots ? true : project.useManualTimeline,
+    showTemplateText: preset.showTemplateText ?? false,
+    clips: nextClips,
+    text: { ...project.text, ...preset.text },
+    branding: { ...project.branding, ...preset.branding },
+    textLayers: presetTextLayers.length > 0 ? [...userTextLayers, ...presetTextLayers] : project.textLayers,
+    effects: presetEffects.length > 0 ? [...userEffects, ...presetEffects] : project.effects,
+    updatedAt: Date.now(),
   };
 }

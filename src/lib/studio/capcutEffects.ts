@@ -460,7 +460,14 @@ export function drawCapCutClip(
     }
     ctx.drawImage(source.el, 0, 0, source.w, source.h, -drawW / 2, -drawH / 2, drawW, drawH);
   } else {
-    const crop = computeCoverCrop(source.w, source.h, w, h);
+    const crop = computeCoverCrop(
+      source.w,
+      source.h,
+      w,
+      h,
+      clip.focalX ?? 0.5,
+      clip.focalY ?? 0.5
+    );
     ctx.drawImage(source.el, crop.sx, crop.sy, crop.sw, crop.sh, -w / 2, -h / 2, w, h);
   }
 
