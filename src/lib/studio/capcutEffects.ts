@@ -379,29 +379,6 @@ export function drawCapCutClip(
     h
   );
 
-  // Canvas Background (visible when Contain mode, scaled < 1, rotated, or panned)
-  const bgMode = project.canvasBgMode ?? "blur";
-  if (bgMode === "blur") {
-    ctx.save();
-    try {
-      ctx.filter = "blur(26px) brightness(0.65)";
-    } catch {
-      // Fallback
-    }
-    const bgCrop = computeCoverCrop(source.w, source.h, w, h);
-    ctx.drawImage(source.el, bgCrop.sx, bgCrop.sy, bgCrop.sw, bgCrop.sh, -24, -24, w + 48, h + 48);
-    ctx.restore();
-  } else if (bgMode === "gradient") {
-    const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, project.canvasBgColor || project.branding.backgroundColor);
-    g.addColorStop(1, project.branding.accentColor);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-  } else {
-    ctx.fillStyle = project.canvasBgColor || project.branding.backgroundColor;
-    ctx.fillRect(0, 0, w, h);
-  }
-
   // Ken Burns motion
   const p = easeInOutCubic(progress);
   const delta = intensity === "subtle" ? 0.05 : intensity === "dynamic" ? 0.15 : 0.1;
@@ -422,6 +399,43 @@ export function drawCapCutClip(
   const flipX = clip.flipH ? -1 : 1;
   const flipY = clip.flipV ? -1 : 1;
   const rotRad = ((kf.rotation + anim.rotDeg) * Math.PI) / 180;
+  const effectiveOpacity = Math.max(0, Math.min(1, kf.opacity * anim.alpha));
+
+  // Only draw the canvas background when the foreground clip doesn't completely cover the frame.
+  // Skipping the redundant blur(26px) video pass avoids unnecessary GPU filter readbacks on mobile.
+  const needsCanvasBg =
+    clip.fitMode === "contain" ||
+    totalScale < 0.995 ||
+    effectiveOpacity < 0.995 ||
+    Math.abs(kf.posX) > 0.001 ||
+    Math.abs(kf.posY) > 0.001 ||
+    Math.abs(anim.tx) > 0.5 ||
+    Math.abs(anim.ty) > 0.5 ||
+    Math.abs(rotRad) > 0.001;
+
+  if (needsCanvasBg) {
+    const bgMode = project.canvasBgMode ?? "blur";
+    if (bgMode === "blur") {
+      ctx.save();
+      try {
+        ctx.filter = "blur(26px) brightness(0.65)";
+      } catch {
+        // Fallback
+      }
+      const bgCrop = computeCoverCrop(source.w, source.h, w, h);
+      ctx.drawImage(source.el, bgCrop.sx, bgCrop.sy, bgCrop.sw, bgCrop.sh, -24, -24, w + 48, h + 48);
+      ctx.restore();
+    } else if (bgMode === "gradient") {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, project.canvasBgColor || project.branding.backgroundColor);
+      g.addColorStop(1, project.branding.accentColor);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = project.canvasBgColor || project.branding.backgroundColor;
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
 
   // Build clip-level CSS filter (per-clip filter/adjustments + blur animation)
   const clipFilter = buildCssFilterString(
@@ -435,7 +449,7 @@ export function drawCapCutClip(
       : clipFilter;
 
   ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, kf.opacity * anim.alpha));
+  ctx.globalAlpha = effectiveOpacity;
   if (finalFilter !== "none") {
     try {
       ctx.filter = finalFilter;

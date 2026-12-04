@@ -32,6 +32,8 @@ export type LoadedMediaMap = {
   logo: HTMLImageElement | null;
   overlays?: Map<string, HTMLImageElement | HTMLVideoElement>;
   stickers?: Map<string, HTMLImageElement>;
+  clipErrors?: Map<string, string>;
+  loadingClipIds?: Set<string>;
 };
 
 type DrawableSource = {
@@ -43,6 +45,7 @@ type DrawableSource = {
 const SNAPSHOT_MAX_SIDE = 720;
 const frameCacheEnabled = new WeakSet<HTMLVideoElement>();
 const frameSnapshots = new WeakMap<HTMLVideoElement, HTMLCanvasElement>();
+const frameHasNonBlackContent = new WeakSet<HTMLVideoElement>();
 
 /**
  * Live preview only: while a video element is mid-seek the browser exposes no frame,
@@ -53,20 +56,62 @@ export function enableVideoFrameCache(el: HTMLVideoElement): void {
   frameCacheEnabled.add(el);
 }
 
+function sampleCanvasHasPixels(canvas: HTMLCanvasElement): boolean {
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return true;
+    const w = canvas.width;
+    const h = canvas.height;
+    if (w < 2 || h < 2) return false;
+    const pts = [
+      [Math.floor(w * 0.25), Math.floor(h * 0.25)],
+      [Math.floor(w * 0.5), Math.floor(h * 0.5)],
+      [Math.floor(w * 0.75), Math.floor(h * 0.75)],
+      [Math.floor(w * 0.25), Math.floor(h * 0.75)],
+      [Math.floor(w * 0.75), Math.floor(h * 0.25)],
+    ];
+    for (const [x, y] of pts) {
+      const d = ctx.getImageData(x, y, 1, 1).data;
+      if (d[3] > 0 && (d[0] > 2 || d[1] > 2 || d[2] > 2)) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 function snapshotVideoFrame(el: HTMLVideoElement): void {
   const scale = Math.min(1, SNAPSHOT_MAX_SIDE / Math.max(el.videoWidth, el.videoHeight));
   const sw = Math.max(1, Math.round(el.videoWidth * scale));
   const sh = Math.max(1, Math.round(el.videoHeight * scale));
-  let snap = frameSnapshots.get(el);
-  if (!snap) {
-    snap = document.createElement("canvas");
-    frameSnapshots.set(el, snap);
+  const existing = frameSnapshots.get(el);
+  const probe = document.createElement("canvas");
+  probe.width = sw;
+  probe.height = sh;
+  const pCtx = probe.getContext("2d", { willReadFrequently: true });
+  if (!pCtx) return;
+  try {
+    pCtx.drawImage(el, 0, 0, sw, sh);
+  } catch {
+    return;
   }
-  if (snap.width !== sw || snap.height !== sh) {
-    snap.width = sw;
-    snap.height = sh;
+  const hasPixels = sampleCanvasHasPixels(probe);
+  // Don't overwrite a known-good frame snapshot with an unprimed all-black GPU texture
+  if (!hasPixels && existing && frameHasNonBlackContent.has(el)) {
+    return;
   }
-  snap.getContext("2d")?.drawImage(el, 0, 0, sw, sh);
+  if (hasPixels) {
+    frameHasNonBlackContent.add(el);
+  }
+  if (!existing) {
+    frameSnapshots.set(el, probe);
+    return;
+  }
+  if (existing.width !== sw || existing.height !== sh) {
+    existing.width = sw;
+    existing.height = sh;
+  }
+  existing.getContext("2d")?.drawImage(probe, 0, 0, sw, sh);
 }
 
 function getSourceDims(el: HTMLImageElement | HTMLVideoElement): DrawableSource | null {
@@ -76,6 +121,10 @@ function getSourceDims(el: HTMLImageElement | HTMLVideoElement): DrawableSource 
     if (frameCacheEnabled.has(el)) {
       if (ready) {
         snapshotVideoFrame(el);
+        const snap = frameSnapshots.get(el);
+        if (snap && frameHasNonBlackContent.has(el)) {
+          return { el, w: el.videoWidth, h: el.videoHeight };
+        }
         return { el, w: el.videoWidth, h: el.videoHeight };
       }
       const snap = frameSnapshots.get(el);
@@ -1567,6 +1616,105 @@ function drawPlaceholderSlotFrame(
   ctx.restore();
 }
 
+function drawClipStatusFallback(
+  ctx: CanvasRenderingContext2D,
+  clip: StudioProject["clips"][number] | undefined,
+  status: "loading" | "error",
+  detailMessage: string,
+  project: StudioProject,
+  w: number,
+  h: number
+) {
+  const s = w / 1080;
+  const fonts = getFonts(project.branding.fontStyle);
+  const bg = project.canvasBgColor || project.branding.backgroundColor || "#0b1120";
+  const accent = status === "error" ? "#f87171" : project.branding.accentColor || "#d4b483";
+
+  ctx.save();
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, bg);
+  grad.addColorStop(1, status === "error" ? "#1f1218" : "#111827");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  const cardW = Math.min(w * 0.84, 780 * s);
+  const cardH = (status === "error" ? 310 : 220) * s;
+  const cx = w / 2;
+  const cy = h / 2;
+  const x = cx - cardW / 2;
+  const y = cy - cardH / 2;
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+  ctx.strokeStyle = rgba(accent, 0.65);
+  ctx.lineWidth = Math.max(1.5, 2.5 * s);
+  drawRoundedRect(ctx, x, y, cardW, cardH, 28 * s);
+  ctx.fill();
+  ctx.stroke();
+
+  // Icon badge
+  const iconR = 34 * s;
+  const iconY = y + 58 * s;
+  ctx.beginPath();
+  ctx.arc(cx, iconY, iconR, 0, Math.PI * 2);
+  ctx.fillStyle = rgba(accent, 0.18);
+  ctx.fill();
+  ctx.strokeStyle = rgba(accent, 0.85);
+  ctx.lineWidth = Math.max(1.5, 2 * s);
+  ctx.stroke();
+
+  ctx.font = `700 ${Math.round(34 * s)}px ${fonts.body}`;
+  ctx.fillStyle = accent;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(status === "error" ? "!" : "…", cx, iconY + 1 * s);
+
+  // Title
+  ctx.font = `600 ${Math.round(34 * s)}px ${fonts.display}`;
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillText(
+    status === "error"
+      ? clip?.kind === "video"
+        ? "Video couldn't be decoded"
+        : "Media unavailable"
+      : clip?.kind === "video"
+        ? "Loading video frame…"
+        : "Loading media…",
+    cx,
+    iconY + 66 * s
+  );
+
+  // Clip name
+  const nameRaw = clip?.name || "Clip";
+  const shortName = nameRaw.length > 34 ? `${nameRaw.slice(0, 31)}…` : nameRaw;
+  ctx.font = `500 ${Math.round(22 * s)}px ${fonts.body}`;
+  ctx.fillStyle = "rgba(226, 232, 240, 0.78)";
+  ctx.fillText(shortName, cx, iconY + 108 * s);
+
+  // Detail / hint
+  if (detailMessage) {
+    ctx.font = `400 ${Math.round(21 * s)}px ${fonts.body}`;
+    ctx.fillStyle = status === "error" ? "rgba(254, 202, 202, 0.92)" : "rgba(203, 213, 225, 0.72)";
+    const words = detailMessage.split(/\s+/);
+    const lines: string[] = [];
+    let cur = "";
+    for (const word of words) {
+      const candidate = cur ? `${cur} ${word}` : word;
+      if (ctx.measureText(candidate).width > cardW - 72 * s && cur) {
+        lines.push(cur);
+        cur = word;
+      } else {
+        cur = candidate;
+      }
+    }
+    if (cur) lines.push(cur);
+    lines.slice(0, 2).forEach((line, idx) => {
+      ctx.fillText(line, cx, iconY + 152 * s + idx * 30 * s);
+    });
+  }
+
+  ctx.restore();
+}
+
 function drawSingleClipSegment(
   ctx: CanvasRenderingContext2D,
   seg: Extract<TimelineSegment, { kind: "clip" }>,
@@ -1595,8 +1743,21 @@ function drawSingleClipSegment(
   const el = clip ? media.clips.get(clip.id) : undefined;
   const src = el ? getSourceDims(el) : null;
   if (!src || !clip) {
-    ctx.fillStyle = project.canvasBgColor || project.branding.backgroundColor;
-    ctx.fillRect(0, 0, w, h);
+    const errMsg = clip ? media.clipErrors?.get(clip.id) : undefined;
+    const isLoading =
+      Boolean(clip && media.loadingClipIds?.has(clip.id)) ||
+      (el instanceof HTMLVideoElement && el.readyState < 2 && !errMsg);
+    drawClipStatusFallback(
+      ctx,
+      clip,
+      isLoading ? "loading" : "error",
+      isLoading
+        ? "Preparing frames for preview…"
+        : errMsg || "Re-import this clip as MP4 (H.264) or tap Retry.",
+      project,
+      w,
+      h
+    );
     return;
   }
   drawCapCutClip(

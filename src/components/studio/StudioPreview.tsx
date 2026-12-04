@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { loadImageElement, loadVideoElement } from "@/lib/studio/mediaLoader";
+import {
+  disposeVideoElement,
+  loadImageElement,
+  loadVideoElement,
+} from "@/lib/studio/mediaLoader";
 import {
   enableVideoFrameCache,
   getRequiredVideoSeeks,
@@ -72,6 +76,10 @@ export function StudioPreview({ project, compact = false, mini = false }: Studio
   useEffect(() => {
     let cancelled = false;
     const prevClips = mediaRef.current.clips;
+    const clipErrors = mediaRef.current.clipErrors ?? new Map<string, string>();
+    const loadingClipIds = mediaRef.current.loadingClipIds ?? new Set<string>();
+    mediaRef.current.clipErrors = clipErrors;
+    mediaRef.current.loadingClipIds = loadingClipIds;
     const activeIds = new Set(project.clips.map((c) => c.id));
 
     // Remove deleted clips from cache
@@ -79,34 +87,52 @@ export function StudioPreview({ project, compact = false, mini = false }: Studio
       if (!activeIds.has(key)) {
         const el = prevClips.get(key);
         if (el instanceof HTMLVideoElement) {
-          el.pause();
-          el.removeAttribute("src");
-          el.load();
+          disposeVideoElement(el);
         }
         prevClips.delete(key);
+        clipErrors.delete(key);
+        loadingClipIds.delete(key);
       }
     }
 
     const loadAll = async () => {
       await Promise.all(
         project.clips.map(async (clip) => {
+          if (clip.isPlaceholder || !clip.objectUrl) return;
           const existing = prevClips.get(clip.id);
-          if (existing) {
-            const currentSrc =
-              existing instanceof HTMLVideoElement ? existing.src : existing.src;
-            if (currentSrc === clip.objectUrl) return;
-          }
+          if (existing && existing.src === clip.objectUrl) return;
+          loadingClipIds.add(clip.id);
           try {
             if (clip.kind === "video") {
-              const v = await loadVideoElement(clip.objectUrl);
+              const v = await loadVideoElement(clip.objectUrl, {
+                attachToDom: true,
+                primeFrame: true,
+                targetSec: clip.trimStart || 0,
+              });
+              if (cancelled) {
+                disposeVideoElement(v);
+                return;
+              }
               enableVideoFrameCache(v);
-              if (!cancelled) prevClips.set(clip.id, v);
+              prevClips.set(clip.id, v);
+              clipErrors.delete(clip.id);
             } else {
               const img = await loadImageElement(clip.objectUrl);
-              if (!cancelled) prevClips.set(clip.id, img);
+              if (!cancelled) {
+                prevClips.set(clip.id, img);
+                clipErrors.delete(clip.id);
+              }
             }
-          } catch {
-            // Skip unreadable asset gracefully
+          } catch (err) {
+            if (!cancelled) {
+              clipErrors.set(
+                clip.id,
+                err instanceof Error ? err.message : "Could not decode media file."
+              );
+            }
+          } finally {
+            loadingClipIds.delete(clip.id);
+            if (!cancelled) setMediaVersion((v) => v + 1);
           }
         })
       );
@@ -133,6 +159,16 @@ export function StudioPreview({ project, compact = false, mini = false }: Studio
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clipSignature, logoUrl]);
+
+  useEffect(() => {
+    const media = mediaRef.current;
+    return () => {
+      for (const el of media.clips.values()) {
+        if (el instanceof HTMLVideoElement) disposeVideoElement(el);
+      }
+      media.clips.clear();
+    };
+  }, []);
 
   // Manage background preview music audio element
   const musicUrl = project.music?.objectUrl ?? "";

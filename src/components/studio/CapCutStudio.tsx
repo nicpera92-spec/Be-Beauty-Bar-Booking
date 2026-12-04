@@ -774,7 +774,10 @@ export function CapCutStudio({
         else handleUndo();
       } else if (e.code === "Space") {
         e.preventDefault();
-        setIsPlaying((p) => !p);
+        setIsPlaying((p) => {
+          if (!p) canvasHandleRef.current?.unlockPlayback();
+          return !p;
+        });
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         setIsPlaying(false);
@@ -4311,7 +4314,10 @@ export function CapCutStudio({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsPlaying((p) => !p)}
+                    onClick={() => {
+                      if (!isPlaying) canvasHandleRef.current?.unlockPlayback();
+                      setIsPlaying((p) => !p);
+                    }}
                     className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-[#ffffff] shadow-[0_3px_10px_rgba(124,58,237,0.35)] hover:opacity-95 transition"
                     title={isPlaying ? "Pause (Space)" : "Play (Space)"}
                   >
@@ -4491,7 +4497,10 @@ export function CapCutStudio({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setIsPlaying((p) => !p)}
+                onClick={() => {
+                  if (!isPlaying) canvasHandleRef.current?.unlockPlayback();
+                  setIsPlaying((p) => !p);
+                }}
                 className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-xs text-[#ffffff] shadow-sm touch-manipulation"
                 aria-label={isPlaying ? "Pause" : "Play"}
               >

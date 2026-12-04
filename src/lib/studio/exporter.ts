@@ -9,8 +9,12 @@ import {
   canEncodeVideo,
 } from "mediabunny";
 import { buildMixedAudioBuffer } from "./audio";
-import { loadMediaMapForProject, seekVideoElement } from "./mediaLoader";
-import { getRequiredVideoSeeks, renderReelFrame } from "./renderer";
+import {
+  cleanupLoadedMediaMap,
+  loadMediaMapForProject,
+  seekVideoElement,
+} from "./mediaLoader";
+import { enableVideoFrameCache, getRequiredVideoSeeks, renderReelFrame } from "./renderer";
 import { computeTimeline, getDimensionsForAspect } from "./templates";
 import type {
   AspectRatio,
@@ -215,90 +219,101 @@ export async function exportReelVideo(params: {
   checkAborted();
 
   const media = await loadMediaMapForProject(project);
-  checkAborted();
-
-  // Pre-mix audio if music, SFX/voiceover tracks, or clip audio is configured
-  let mixedAudio: AudioBuffer | null = null;
-  const wantsAudio = Boolean(
-    project.music ||
-      (project.audioTracks && project.audioTracks.some((t) => !t.muted && t.volume > 0.01)) ||
-      (project.keepClipAudio &&
-        project.clips.some((c) => !c.isPlaceholder && c.kind === "video" && !c.muted))
-  );
-  if (wantsAudio) {
-    onProgress?.({
-      stage: "audio",
-      percent: 6,
-      message: "Mixing audio tracks, SFX & fades…",
-    });
-    mixedAudio = await buildMixedAudioBuffer(project, timeline).catch(() => null);
+  try {
     checkAborted();
-  }
 
-  const caps = await detectExportCapabilities(resolution, aspectRatio, fps);
-  checkAborted();
+    if (media.clipErrors && media.clipErrors.size > 0) {
+      const firstErr = Array.from(media.clipErrors.values())[0];
+      throw new Error(
+        `Export stopped because a video clip could not be decoded: ${firstErr}`
+      );
+    }
 
-  const webCodecsAudioCodec: "aac" | "opus" | null = caps.webCodecsAac
-    ? "aac"
-    : caps.webCodecsOpus
-    ? "opus"
-    : null;
-
-  const bitrateScale = quality === "ultra" ? 1.5 : quality === "standard" ? 0.65 : 1;
-
-  if (caps.webCodecsMp4) {
-    try {
-      return await exportViaWebCodecs({
-        project,
-        timeline,
-        media,
-        mixedAudio: webCodecsAudioCodec ? mixedAudio : null,
-        audioCodec: webCodecsAudioCodec,
-        audioDroppedBecauseNoEncoder: Boolean(mixedAudio && !webCodecsAudioCodec),
-        width,
-        height,
-        fps,
-        bitrateScale,
-        totalFrames,
-        onProgress,
-        signal,
+    // Pre-mix audio if music, SFX/voiceover tracks, or clip audio is configured
+    let mixedAudio: AudioBuffer | null = null;
+    const wantsAudio = Boolean(
+      project.music ||
+        (project.audioTracks && project.audioTracks.some((t) => !t.muted && t.volume > 0.01)) ||
+        (project.keepClipAudio &&
+          project.clips.some((c) => !c.isPlaceholder && c.kind === "video" && !c.muted))
+    );
+    if (wantsAudio) {
+      onProgress?.({
+        stage: "audio",
+        percent: 6,
+        message: "Mixing audio tracks, SFX & fades…",
       });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") throw err;
-      if (caps.mediaRecorderMp4 || caps.mediaRecorderWebm) {
-        return await exportViaMediaRecorder({
+      mixedAudio = await buildMixedAudioBuffer(project, timeline).catch(() => null);
+      checkAborted();
+    }
+
+    const caps = await detectExportCapabilities(resolution, aspectRatio, fps);
+    checkAborted();
+
+    const webCodecsAudioCodec: "aac" | "opus" | null = caps.webCodecsAac
+      ? "aac"
+      : caps.webCodecsOpus
+      ? "opus"
+      : null;
+
+    const bitrateScale = quality === "ultra" ? 1.5 : quality === "standard" ? 0.65 : 1;
+
+    if (caps.webCodecsMp4) {
+      try {
+        return await exportViaWebCodecs({
           project,
           timeline,
           media,
-          mixedAudio,
+          mixedAudio: webCodecsAudioCodec ? mixedAudio : null,
+          audioCodec: webCodecsAudioCodec,
+          audioDroppedBecauseNoEncoder: Boolean(mixedAudio && !webCodecsAudioCodec),
           width,
           height,
           fps,
+          bitrateScale,
+          totalFrames,
           onProgress,
           signal,
         });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") throw err;
+        if (caps.mediaRecorderMp4 || caps.mediaRecorderWebm) {
+          return await exportViaMediaRecorder({
+            project,
+            timeline,
+            media,
+            mixedAudio,
+            width,
+            height,
+            fps,
+            onProgress,
+            signal,
+          });
+        }
+        throw err;
       }
-      throw err;
     }
-  }
 
-  if (caps.mediaRecorderMp4 || caps.mediaRecorderWebm) {
-    return await exportViaMediaRecorder({
-      project,
-      timeline,
-      media,
-      mixedAudio,
-      width,
-      height,
-      fps,
-      onProgress,
-      signal,
-    });
-  }
+    if (caps.mediaRecorderMp4 || caps.mediaRecorderWebm) {
+      return await exportViaMediaRecorder({
+        project,
+        timeline,
+        media,
+        mixedAudio,
+        width,
+        height,
+        fps,
+        onProgress,
+        signal,
+      });
+    }
 
-  throw new Error(
-    "Your browser cannot encode MP4 video locally. Please try Safari 26+ on iPhone or Google Chrome."
-  );
+    throw new Error(
+      "Your browser cannot encode MP4 video locally. Please try Safari 26+ on iPhone or Google Chrome."
+    );
+  } finally {
+    cleanupLoadedMediaMap(media);
+  }
 }
 
 async function exportViaWebCodecs(args: {
@@ -537,6 +552,14 @@ async function exportViaMediaRecorder(args: {
     };
   });
 
+  // Enable frame snapshot caching so real-time MediaRecorder never flashes black mid-seek
+  for (const el of media.clips.values()) {
+    if (el instanceof HTMLVideoElement) enableVideoFrameCache(el);
+  }
+  for (const el of (media.overlays ?? new Map()).values()) {
+    if (el instanceof HTMLVideoElement) enableVideoFrameCache(el);
+  }
+
   // Render first frame before recording starts
   renderReelFrame(ctx, project, timeline, media, 0);
   recorder.start(250);
@@ -547,47 +570,84 @@ async function exportViaMediaRecorder(args: {
 
   try {
     await new Promise<void>((resolve, reject) => {
+      let busy = false;
       const step = async () => {
         if (signal?.aborted) {
           reject(new DOMException("Export cancelled", "AbortError"));
           return;
         }
-        const elapsedSec = (performance.now() - startWall) / 1000;
-        if (elapsedSec >= totalSec) {
-          renderReelFrame(ctx, project, timeline, media, totalSec);
-          resolve();
+        if (busy) {
+          requestAnimationFrame(step);
           return;
         }
+        busy = true;
+        try {
+          const elapsedSec = (performance.now() - startWall) / 1000;
+          if (elapsedSec >= totalSec) {
+            renderReelFrame(ctx, project, timeline, media, totalSec);
+            resolve();
+            return;
+          }
 
-        const seeks = getRequiredVideoSeeks(project, timeline, elapsedSec);
-        for (const [clipId, sec] of seeks.entries()) {
-          const el = clipId.startsWith("overlay:")
-            ? media.overlays?.get(clipId.slice(8))
-            : media.clips.get(clipId);
-          if (el instanceof HTMLVideoElement) {
-            if (Math.abs(el.currentTime - sec) > 0.18) {
-              try {
-                el.currentTime = sec;
-              } catch {
-                // Ignore
+          const seeks = getRequiredVideoSeeks(project, timeline, elapsedSec);
+          const pendingSeeks: Promise<void>[] = [];
+          for (const [clipId, sec] of seeks.entries()) {
+            const isOverlay = clipId.startsWith("overlay:");
+            const el = isOverlay
+              ? media.overlays?.get(clipId.slice(8))
+              : media.clips.get(clipId);
+            const clipMeta = isOverlay
+              ? null
+              : project.clips.find((c) => c.id === clipId) ?? null;
+            if (el instanceof HTMLVideoElement) {
+              const canPlayNatively =
+                !clipMeta?.reversed && (!clipMeta?.speedCurve || clipMeta.speedCurve === "normal");
+              if (canPlayNatively) {
+                const rate = Math.max(0.25, Math.min(4, clipMeta?.speed ?? 1));
+                if (Math.abs(el.playbackRate - rate) > 0.05) el.playbackRate = rate;
+                if (Math.abs(el.currentTime - sec) > 0.35 && !el.seeking) {
+                  pendingSeeks.push(seekVideoElement(el, sec));
+                }
+                if (el.paused && !el.seeking) {
+                  void el.play().catch(() => {});
+                }
+              } else {
+                if (!el.paused) el.pause();
+                if (Math.abs(el.currentTime - sec) > 0.06 && !el.seeking) {
+                  pendingSeeks.push(seekVideoElement(el, sec));
+                }
               }
             }
           }
+          if (pendingSeeks.length > 0) {
+            await Promise.race([
+              Promise.all(pendingSeeks),
+              new Promise<void>((r) => setTimeout(r, 120)),
+            ]);
+          }
+
+          renderReelFrame(ctx, project, timeline, media, elapsedSec);
+          const pct = Math.min(94, Math.round(10 + (elapsedSec / totalSec) * 84));
+          onProgress?.({
+            stage: "rendering",
+            percent: pct,
+            message: `Recording Reel in real time (${elapsedSec.toFixed(1)}s / ${totalSec.toFixed(0)}s)…`,
+          });
+
+          requestAnimationFrame(step);
+        } finally {
+          busy = false;
         }
-
-        renderReelFrame(ctx, project, timeline, media, elapsedSec);
-        const pct = Math.min(94, Math.round(10 + (elapsedSec / totalSec) * 84));
-        onProgress?.({
-          stage: "rendering",
-          percent: pct,
-          message: `Recording Reel in real time (${elapsedSec.toFixed(1)}s / ${totalSec.toFixed(0)}s)…`,
-        });
-
-        requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
     });
   } finally {
+    for (const el of media.clips.values()) {
+      if (el instanceof HTMLVideoElement && !el.paused) el.pause();
+    }
+    for (const el of (media.overlays ?? new Map()).values()) {
+      if (el instanceof HTMLVideoElement && !el.paused) el.pause();
+    }
     try {
       audioSourceNode?.stop();
     } catch {
