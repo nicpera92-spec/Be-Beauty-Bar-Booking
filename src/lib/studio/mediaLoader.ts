@@ -488,7 +488,14 @@ export async function createClipFromFile(file: File): Promise<StudioClip> {
         height,
         sourceDuration,
         trimStart: 0,
-        motion: "auto",
+        speed: 1,
+        speedCurve: "normal",
+        reversed: false,
+        motion: "static",
+        transitionIn: "none",
+        transitionDurationSec: 0,
+        colorGrade: "natural",
+        filterIntensity: 1,
       };
     }
 
@@ -504,7 +511,14 @@ export async function createClipFromFile(file: File): Promise<StudioClip> {
       height: img.naturalHeight || 1920,
       sourceDuration: 0,
       trimStart: 0,
-      motion: "auto",
+      speed: 1,
+      speedCurve: "normal",
+      reversed: false,
+      motion: "static",
+      transitionIn: "none",
+      transitionDurationSec: 0,
+      colorGrade: "natural",
+      filterIntensity: 1,
     };
   } catch (err) {
     URL.revokeObjectURL(objectUrl);

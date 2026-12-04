@@ -2071,11 +2071,22 @@ export function renderReelFrame(
   }
   ctx.restore(); // end globalFilter
 
-  // Cinematic grade & vignette (weighted by filterIntensity)
-  if (project.colorGrade !== "natural" && (project.filterIntensity ?? 1) > 0.02) {
+  // Cinematic grade & vignette (weighted by filterIntensity; per-clip grade overrides project grade)
+  const activeClipForGrade =
+    active.kind === "clip" ? project.clips[active.clipIndex] : null;
+  const hasClipOverrideGrade = Boolean(
+    activeClipForGrade?.colorGrade && activeClipForGrade.colorGrade !== "natural"
+  );
+  const effectiveGrade = hasClipOverrideGrade
+    ? activeClipForGrade!.colorGrade!
+    : project.colorGrade;
+  const effectiveGradeIntensity = hasClipOverrideGrade
+    ? activeClipForGrade?.filterIntensity ?? 1
+    : project.filterIntensity ?? 1;
+  if (effectiveGrade !== "natural" && effectiveGradeIntensity > 0.02) {
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, project.filterIntensity ?? 1));
-    drawColorGradeAndVignette(ctx, w, h, project.colorGrade, project.branding.accentColor);
+    ctx.globalAlpha = Math.max(0, Math.min(1, effectiveGradeIntensity));
+    drawColorGradeAndVignette(ctx, w, h, effectiveGrade, project.branding.accentColor);
     ctx.restore();
   }
 

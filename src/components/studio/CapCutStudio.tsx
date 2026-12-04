@@ -20,6 +20,15 @@ import {
   parseSrtToCaptions,
 } from "@/lib/studio/captions";
 import {
+  MAX_STACKED_EFFECTS_PER_CLIP,
+  getConflictingEffectTypes,
+  getEffectsForRange,
+  hasClipColorFilter,
+  resolveEffectTargetRange,
+  toggleColorGrade,
+  toggleVideoEffectOnRange,
+} from "@/lib/studio/effectStack";
+import {
   PLATFORM_EXPORT_PRESETS,
   getPlatformExportPreset,
   prepareProjectForExport,
@@ -507,7 +516,7 @@ export function CapCutStudio({
   const [autoEditVibe, setAutoEditVibe] = useState<AutoEditVibeId>("luxury-glow");
   const [autoEditServiceId, setAutoEditServiceId] = useState<string>("");
   const [autoEditAddText, setAutoEditAddText] = useState<boolean>(true);
-  const [autoEditAddEffect, setAutoEditAddEffect] = useState<boolean>(true);
+  const [autoEditAddEffect, setAutoEditAddEffect] = useState<boolean>(false);
   const [autoEditAddOutroQr, setAutoEditAddOutroQr] = useState<boolean>(true);
 
   // Beat-Sync, Smart Reframe & Safe Zones
@@ -614,8 +623,9 @@ export function CapCutStudio({
           ? {
               ...prev.branding,
               ...kit.branding,
-              // Keep top-left as the default logo placement for fresh sessions even if an older Brand Kit hid/moved it
+              // Keep top-left logo placement and shimmer off by default on fresh sessions
               logoPosition: "top-left",
+              showShimmer: false,
             }
           : prev.branding,
         logo: prev.logo ?? kit?.logo ?? defaultLogo ?? null,
@@ -1249,23 +1259,73 @@ export function CapCutStudio({
     showToast("ok", "Sticker added — drag it directly on the video preview!");
   };
 
-  const handleAddVideoEffect = (type: VideoEffectType, name: string) => {
-    const fx: StudioEffectLayer = {
-      id: `fx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      type,
-      name,
-      startSec: Number(currentTime.toFixed(2)),
-      durationSec: Math.min(4, Math.max(1.5, timeline.totalDurationSec - currentTime)),
-      intensity: 0.75,
-      speed: 1,
-    };
+  const handleToggleVideoEffect = (type: VideoEffectType, name: string) => {
+    const target = resolveEffectTargetRange(
+      project,
+      timeline,
+      selection,
+      currentTime
+    );
+    const result = toggleVideoEffectOnRange(project, type, name, target);
+
+    if (result.action === "limit-reached") {
+      showToast(
+        "info",
+        `Max ${result.max} stacked effects on ${target.label}. Tap an active effect to turn it off first.`
+      );
+      return;
+    }
+
+    updateProject(() => result.project);
+
+    if (result.action === "removed") {
+      if (
+        selection.kind === "effect" &&
+        !(result.project.effects ?? []).some((e) => e.id === selection.id)
+      ) {
+        setSelection({ kind: "none" });
+      }
+      showToast("info", `Removed "${name}" from ${target.label}.`);
+    } else if (result.action === "replaced") {
+      showToast(
+        "ok",
+        `Replaced ${result.replacedNames.join(", ")} with "${name}" on ${target.label}.`
+      );
+    } else {
+      showToast("ok", `Added "${name}" to ${target.label}.`);
+    }
+  };
+
+  const handleRemoveEffectById = (effectId: string, name?: string) => {
     updateProject((prev) => ({
       ...prev,
-      effects: [...(prev.effects ?? []), fx],
+      effects: (prev.effects ?? []).filter((e) => e.id !== effectId),
       updatedAt: Date.now(),
     }));
-    setSelection({ kind: "effect", id: fx.id });
-    showToast("ok", `Added "${name}" effect at ${currentTime.toFixed(1)}s.`);
+    if (selection.kind === "effect" && selection.id === effectId) {
+      setSelection({ kind: "none" });
+    }
+    if (name) showToast("info", `Removed "${name}".`);
+  };
+
+  const handleClearAllFiltersAndEffects = () => {
+    updateProject((prev) => ({
+      ...prev,
+      colorGrade: "natural",
+      filterIntensity: 1,
+      effects: [],
+      clips: prev.clips.map((c) =>
+        hasClipColorFilter(c) ? { ...c, colorGrade: "natural" } : c
+      ),
+      branding: prev.branding.showShimmer
+        ? { ...prev.branding, showShimmer: false }
+        : prev.branding,
+      updatedAt: Date.now(),
+    }));
+    if (selection.kind === "effect") {
+      setSelection({ kind: "none" });
+    }
+    showToast("info", "Cleared all filters & effects.");
   };
 
   const handlePreviewSfx = (preset: SfxPresetId) => {
@@ -2517,9 +2577,9 @@ export function CapCutStudio({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleAddVideoEffect("flash-beat", "Beat Flash")}
+                        onClick={() => handleToggleVideoEffect("flash-beat", "Beat Flash")}
                         className="rounded-lg border border-[#fcd34d] bg-[#ffffff] px-2 py-1.5 text-[10px] font-semibold text-[#92400e] hover:bg-[#fef3c7]"
-                        title="Add a rhythmic Beat Flash effect at the playhead"
+                        title="Toggle rhythmic Beat Flash effect on the current clip"
                       >
                         + Flash
                       </button>
@@ -2826,21 +2886,59 @@ export function CapCutStudio({
             ? VIDEO_EFFECT_LIBRARY
             : VIDEO_EFFECT_LIBRARY.filter((fx) => activeCat.tags?.includes(fx.tag));
 
+        const targetRange = resolveEffectTargetRange(
+          project,
+          timeline,
+          selection,
+          currentTime
+        );
+        const activeTargetEffects = getEffectsForRange(
+          project.effects,
+          targetRange.startSec,
+          targetRange.endSec
+        );
+        const activeTargetTypes = new Set(activeTargetEffects.map((e) => e.type));
+        const stackFull = activeTargetEffects.length >= MAX_STACKED_EFFECTS_PER_CLIP;
+
         return (
           <div className="space-y-2.5 p-3 text-xs text-[#16233b]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
-                Tap to add at {currentTime.toFixed(1)}s
-              </span>
-              {firstImageUrl && (
-                <button
-                  type="button"
-                  onClick={() => setUseStockPreview((s) => !s)}
-                  className="rounded-full border border-[#cdd9ea] bg-[#ffffff] px-2 py-0.5 text-[10px] font-medium text-[#1e3a5f] hover:bg-[#eef4fc]"
-                >
-                  {useStockPreview ? "Use my photo" : "Use stock image"}
-                </button>
-              )}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#f0abfc] bg-gradient-to-r from-[#fdf4ff] to-[#faf5ff] px-2.5 py-2">
+              <div className="min-w-0">
+                <div className="truncate text-[11px] font-bold text-[#86198f]">
+                  {targetRange.label}
+                </div>
+                <div className="text-[10px] text-[#a21caf]">
+                  {activeTargetEffects.length}/{MAX_STACKED_EFFECTS_PER_CLIP} stacked · tap to toggle
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                {activeTargetEffects.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ids = new Set(activeTargetEffects.map((e) => e.id));
+                      updateProject((prev) => ({
+                        ...prev,
+                        effects: (prev.effects ?? []).filter((e) => !ids.has(e.id)),
+                        updatedAt: Date.now(),
+                      }));
+                      showToast("info", `Cleared effects on ${targetRange.label}.`);
+                    }}
+                    className="rounded-md border border-[#f0abfc] bg-[#ffffff] px-2 py-0.5 text-[10px] font-semibold text-[#a21caf] hover:bg-[#fae8ff]"
+                  >
+                    Clear
+                  </button>
+                )}
+                {firstImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setUseStockPreview((s) => !s)}
+                    className="rounded-full border border-[#cdd9ea] bg-[#ffffff] px-2 py-0.5 text-[10px] font-medium text-[#1e3a5f] hover:bg-[#eef4fc]"
+                  >
+                    {useStockPreview ? "My photo" : "Stock"}
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Category filter pills */}
@@ -2863,24 +2961,30 @@ export function CapCutStudio({
 
             <div className="grid grid-cols-2 gap-2">
               {visibleEffects.map((fx) => {
-                const appliedCount = (project.effects ?? []).filter(
-                  (e) => e.type === fx.type
-                ).length;
-                const isApplied = appliedCount > 0;
+                const isApplied = activeTargetTypes.has(fx.type);
+                const replacesConflict =
+                  !isApplied &&
+                  getConflictingEffectTypes(fx.type).some((t) => activeTargetTypes.has(t));
+                const isCappedOut = !isApplied && !replacesConflict && stackFull;
                 const isHovered = hoveredEffectType === fx.type;
                 return (
                   <button
                     key={fx.type}
                     type="button"
-                    onClick={() => handleAddVideoEffect(fx.type, fx.name)}
+                    data-effect-card={fx.type}
+                    data-effect-active={isApplied ? "true" : "false"}
+                    aria-pressed={isApplied}
+                    onClick={() => handleToggleVideoEffect(fx.type, fx.name)}
                     onMouseEnter={() => setHoveredEffectType(fx.type)}
                     onMouseLeave={() =>
                       setHoveredEffectType((cur) => (cur === fx.type ? null : cur))
                     }
                     className={`group overflow-hidden rounded-xl border p-1.5 text-left transition hover:shadow-md ${
                       isApplied
-                        ? "border-[#c026d3] bg-[#fdf4ff] ring-1 ring-[#c026d3]/30"
-                        : "border-[#e2e8f5] bg-[#ffffff] hover:border-[#c026d3]"
+                        ? "border-[#c026d3] bg-[#fdf4ff] ring-2 ring-[#c026d3]/40 shadow-sm"
+                        : isCappedOut
+                          ? "border-[#e2e8f5] bg-[#ffffff] opacity-60 hover:opacity-85"
+                          : "border-[#e2e8f5] bg-[#ffffff] hover:border-[#c026d3]"
                     }`}
                   >
                     <div className="relative overflow-hidden rounded-lg">
@@ -2895,18 +2999,38 @@ export function CapCutStudio({
                       </span>
                       {isApplied && (
                         <span className="absolute left-1 top-1 rounded-full bg-gradient-to-r from-[#c026d3] to-[#9333ea] px-1.5 py-0.5 text-[9px] font-bold text-[#ffffff] shadow-2xs">
-                          ✓ {appliedCount > 1 ? appliedCount : "On"}
+                          ✓ Active
                         </span>
                       )}
-                      <span className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-center justify-center rounded-md bg-gradient-to-r from-[#c026d3]/92 to-[#9333ea]/92 py-0.5 text-[9px] font-semibold text-[#ffffff] opacity-0 transition group-hover:opacity-100">
-                        + Add Effect
+                      <span
+                        className={`pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-center justify-center rounded-md py-0.5 text-[9px] font-semibold text-[#ffffff] transition ${
+                          isApplied
+                            ? "bg-[#86198f]/90 opacity-0 group-hover:opacity-100"
+                            : isCappedOut
+                              ? "bg-[#475569]/90 opacity-0 group-hover:opacity-100"
+                              : "bg-gradient-to-r from-[#c026d3]/92 to-[#9333ea]/92 opacity-0 group-hover:opacity-100"
+                        }`}
+                      >
+                        {isApplied
+                          ? "Tap to remove"
+                          : replacesConflict
+                            ? "Switch to this"
+                            : isCappedOut
+                              ? `Max ${MAX_STACKED_EFFECTS_PER_CLIP} stacked`
+                              : "+ Add Effect"}
                       </span>
                     </div>
                     <div className="mt-1.5 flex items-center justify-between px-0.5">
                       <span className="truncate text-[11px] font-semibold text-[#16233b]">
                         {fx.name}
                       </span>
-                      <span className="text-[11px] font-bold text-[#c026d3]">+</span>
+                      <span
+                        className={`text-[10px] font-bold ${
+                          isApplied ? "text-[#a21caf]" : "text-[#c026d3]"
+                        }`}
+                      >
+                        {isApplied ? "✓" : "+"}
+                      </span>
                     </div>
                   </button>
                 );
@@ -2962,14 +3086,14 @@ export function CapCutStudio({
             {firstImageUrl && (
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#c2410c]">
-                  Color Presets
+                  Color Presets · tap active to turn off
                 </span>
                 <button
                   type="button"
                   onClick={() => setUseStockPreview((s) => !s)}
                   className="rounded-full border border-[#fdba74] bg-[#fff7ed] px-2 py-0.5 text-[10px] font-medium text-[#c2410c] hover:bg-[#ffedd5]"
                 >
-                  {useStockPreview ? "Preview on my photo" : "Preview on stock"}
+                  {useStockPreview ? "My photo" : "Stock"}
                 </button>
               </div>
             )}
@@ -2981,10 +3105,22 @@ export function CapCutStudio({
                   <button
                     key={f.id}
                     type="button"
-                    onClick={() => updateProject((p) => ({ ...p, colorGrade: f.id }))}
+                    data-filter-card={f.id}
+                    data-filter-active={active ? "true" : "false"}
+                    aria-pressed={active}
+                    onClick={() => {
+                      const nextGrade = toggleColorGrade(project.colorGrade, f.id);
+                      updateProject((p) => ({
+                        ...p,
+                        colorGrade: nextGrade,
+                      }));
+                      if (nextGrade === "natural" && f.id !== "natural") {
+                        showToast("info", `Turned off "${f.label}" filter.`);
+                      }
+                    }}
                     className={`overflow-hidden rounded-xl border p-1.5 text-left transition hover:shadow-sm ${
                       active
-                        ? "border-[#ea580c] bg-[#fff7ed] ring-2 ring-[#fb923c]/40"
+                        ? "border-[#ea580c] bg-[#fff7ed] ring-2 ring-[#fb923c]/45 shadow-sm"
                         : "border-[#e2e8f5] bg-[#ffffff] hover:border-[#fdba74]"
                     }`}
                   >
@@ -3001,8 +3137,15 @@ export function CapCutStudio({
                         </span>
                       )}
                     </div>
-                    <div className="mt-1.5 px-0.5 truncate text-[11px] font-semibold text-[#16233b]">
-                      {f.label}
+                    <div className="mt-1.5 flex items-center justify-between gap-1 px-0.5">
+                      <span className="truncate text-[11px] font-semibold text-[#16233b]">
+                        {f.label}
+                      </span>
+                      {active && f.id !== "natural" && (
+                        <span className="shrink-0 text-[9px] font-medium text-[#c2410c]">
+                          tap to off
+                        </span>
+                      )}
                     </div>
                   </button>
                 );
@@ -3947,6 +4090,133 @@ export function CapCutStudio({
     }
   };
 
+  // Always-visible summary of active filters & effects (even when Filters/Effects tabs are closed)
+  const selectedClipForBar =
+    selection.kind === "clip"
+      ? project.clips.find((c) => c.id === selection.id) ?? null
+      : null;
+  const activeProjectFilterObj =
+    project.colorGrade !== "natural"
+      ? FILTER_OPTIONS.find((f) => f.id === project.colorGrade) ?? null
+      : null;
+  const activeSelectedClipFilterObj =
+    selectedClipForBar && hasClipColorFilter(selectedClipForBar)
+      ? FILTER_OPTIONS.find((f) => f.id === selectedClipForBar.colorGrade) ?? null
+      : null;
+  const activeEffectsCount =
+    (project.effects?.length ?? 0) + (project.branding.showShimmer ? 1 : 0);
+  const activeFiltersCount =
+    (activeProjectFilterObj ? 1 : 0) +
+    project.clips.filter((c) => hasClipColorFilter(c)).length;
+
+  const activeEffectsIndicatorItems = [
+    ...(activeProjectFilterObj
+      ? [
+          {
+            key: "project-filter",
+            kind: "filter" as const,
+            label: `Filter: ${activeProjectFilterObj.label}`,
+            onOpen: () => openTool("filters"),
+            onRemove: () =>
+              updateProject((p) => ({
+                ...p,
+                colorGrade: "natural",
+                filterIntensity: 1,
+                updatedAt: Date.now(),
+              })),
+          },
+        ]
+      : []),
+    ...(activeSelectedClipFilterObj && selectedClipForBar
+      ? [
+          {
+            key: `clip-filter-${selectedClipForBar.id}`,
+            kind: "filter" as const,
+            label: `Clip: ${activeSelectedClipFilterObj.label}`,
+            onOpen: () => openTool("edit"),
+            onRemove: () =>
+              handleUpdateClip(selectedClipForBar.id, { colorGrade: "natural" }),
+          },
+        ]
+      : []),
+    ...(project.effects ?? []).map((fx) => ({
+      key: `fx-${fx.id}`,
+      kind: "effect" as const,
+      label: fx.name,
+      onOpen: () => {
+        setSelection({ kind: "effect", id: fx.id });
+        openTool("effects");
+      },
+      onRemove: () => handleRemoveEffectById(fx.id, fx.name),
+    })),
+    ...(project.branding.showShimmer
+      ? [
+          {
+            key: "brand-shimmer",
+            kind: "effect" as const,
+            label: "Gold Shimmer",
+            onOpen: () => openTool("brand"),
+            onRemove: () =>
+              updateProject((p) => ({
+                ...p,
+                branding: { ...p.branding, showShimmer: false },
+                updatedAt: Date.now(),
+              })),
+          },
+        ]
+      : []),
+  ];
+
+  const activeIndicatorsBar =
+    activeEffectsIndicatorItems.length > 0 ? (
+      <div
+        data-active-fx-bar="true"
+        className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-t border-[#e2e7f4] bg-[#fafbfe] px-2.5 py-1 text-[10px]"
+      >
+        <span className="shrink-0 font-bold uppercase tracking-wider text-[#64748b]">
+          Active:
+        </span>
+        {activeEffectsIndicatorItems.map((item) => (
+          <span
+            key={item.key}
+            data-active-fx-pill={item.key}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full border pl-2 pr-1 py-0.5 font-semibold ${
+              item.kind === "filter"
+                ? "border-[#fdba74] bg-[#fff7ed] text-[#c2410c]"
+                : "border-[#f0abfc] bg-[#fdf4ff] text-[#a21caf]"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={item.onOpen}
+              className="leading-none hover:underline"
+              title={`Open ${item.kind === "filter" ? "Filters" : "Effects"} for ${item.label}`}
+            >
+              {item.kind === "filter" ? "◐" : "✨"} {item.label}
+            </button>
+            <button
+              type="button"
+              onClick={item.onRemove}
+              aria-label={`Remove ${item.label}`}
+              title={`Remove ${item.label}`}
+              className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-black/10 text-[10px] leading-none"
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        {activeEffectsIndicatorItems.length > 1 && (
+          <button
+            type="button"
+            onClick={handleClearAllFiltersAndEffects}
+            className="ml-auto shrink-0 rounded-full border border-[#cbd5e1] bg-[#ffffff] px-2 py-0.5 text-[10px] font-semibold text-[#475569] hover:bg-[#f1f5f9]"
+          >
+            Clear all
+          </button>
+        )}
+      </div>
+    ) : null;
+
   return (
     <div className="studio-bright-theme fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#f4f7fc] text-[#16233b] select-none">
       {/* Hidden file inputs */}
@@ -4217,17 +4487,33 @@ export function CapCutStudio({
             <aside className="flex flex-col items-center gap-1 overflow-y-auto border-r border-[#e2e7f4] bg-[#f7f8fc] py-2 px-1.5">
               {DOCK_TOOLS.filter((t) => t.id !== "edit").map((tool) => {
                 const active = desktopTool === tool.id;
+                const badgeCount =
+                  tool.id === "filters"
+                    ? activeFiltersCount
+                    : tool.id === "effects"
+                      ? activeEffectsCount
+                      : 0;
                 return (
                   <button
                     key={tool.id}
                     type="button"
                     onClick={() => setDesktopTool(tool.id)}
-                    className={`flex w-full flex-col items-center justify-center gap-1 rounded-xl py-1.5 transition ${
+                    className={`relative flex w-full flex-col items-center justify-center gap-1 rounded-xl py-1.5 transition ${
                       active
                         ? tool.activeCls
                         : "text-[#495e7d] hover:bg-[#ffffff] hover:shadow-2xs"
                     }`}
                   >
+                    {badgeCount > 0 && (
+                      <span
+                        data-dock-badge={tool.id}
+                        className={`absolute right-1.5 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-[#ffffff] shadow-2xs ${
+                          tool.id === "filters" ? "bg-[#ea580c]" : "bg-[#c026d3]"
+                        }`}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
                     <span
                       className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs leading-none transition ${
                         active ? "bg-[#ffffff]/20 text-[#ffffff]" : tool.iconPillCls
@@ -4291,6 +4577,9 @@ export function CapCutStudio({
                   onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
                 />
               </div>
+
+              {/* Active Filters & Effects Indicator Bar (Desktop) */}
+              {activeIndicatorsBar}
 
               {/* Desktop Transport Bar */}
               <div className="flex h-11 shrink-0 items-center justify-between border-t border-[#e2e7f4] bg-[#ffffff] px-4">
@@ -4492,6 +4781,9 @@ export function CapCutStudio({
             />
           </div>
 
+          {/* Active Filters & Effects Indicator Bar (Mobile) */}
+          {activeIndicatorsBar}
+
           {/* Compact Mobile Transport Bar */}
           <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#ffffff] px-2.5">
             <div className="flex items-center gap-1.5">
@@ -4632,17 +4924,33 @@ export function CapCutStudio({
           <nav className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#e2e7f4] bg-[#f8f9fd] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
             {DOCK_TOOLS.map((tool) => {
               const active = mobileSheet === tool.id;
+              const badgeCount =
+                tool.id === "filters"
+                  ? activeFiltersCount
+                  : tool.id === "effects"
+                    ? activeEffectsCount
+                    : 0;
               return (
                 <button
                   key={tool.id}
                   type="button"
                   onClick={() => openTool(tool.id)}
-                  className={`flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 touch-manipulation transition ${
+                  className={`relative flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 touch-manipulation transition ${
                     active
                       ? `${tool.activeCls} font-semibold`
                       : "text-[#425878] hover:bg-[#ffffff]"
                   }`}
                 >
+                  {badgeCount > 0 && (
+                    <span
+                      data-dock-badge={tool.id}
+                      className={`absolute right-1.5 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-[#ffffff] shadow-2xs ${
+                        tool.id === "filters" ? "bg-[#ea580c]" : "bg-[#c026d3]"
+                      }`}
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
                   <span
                     className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs leading-none ${
                       active ? "bg-[#ffffff]/20 text-[#ffffff]" : tool.iconPillCls
@@ -5102,7 +5410,11 @@ export function CapCutStudio({
                       brandName: businessName || "Be Beauty Bar",
                       handle: instagramHandle || "@bebeautybar",
                       brandingOverride: savedBrandKit?.branding
-                        ? { ...savedBrandKit.branding, logoPosition: "top-left" }
+                        ? {
+                            ...savedBrandKit.branding,
+                            logoPosition: "top-left",
+                            showShimmer: false,
+                          }
                         : undefined,
                     });
                     const logoToUse = savedBrandKit?.logo ?? defaultLogoRef.current ?? null;

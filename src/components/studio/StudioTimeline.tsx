@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { getTimelineBeatTimes } from "@/lib/studio/beatSync";
+import { getEffectsForRange, hasClipColorFilter } from "@/lib/studio/effectStack";
 import { computeTimeline } from "@/lib/studio/templates";
 import type { SelectionTarget, StudioProject } from "@/lib/studio/types";
 
@@ -351,10 +352,36 @@ export function StudioTimeline({
                                 </div>
                               </div>
                             </button>
-                          ) : (
+                          ) : (() => {
+                            const clipEffects = getEffectsForRange(
+                              project.effects,
+                              seg.startSec,
+                              seg.endSec
+                            );
+                            const hasOwnFilter = hasClipColorFilter(clip);
+                            const hasGlobalFilter = project.colorGrade !== "natural";
+                            const hasFilter = hasOwnFilter || hasGlobalFilter;
+                            const badgeSummaryParts: string[] = [];
+                            if (hasOwnFilter) badgeSummaryParts.push(`Clip filter: ${clip.colorGrade}`);
+                            else if (hasGlobalFilter) badgeSummaryParts.push(`Filter: ${project.colorGrade}`);
+                            if (clipEffects.length > 0) {
+                              badgeSummaryParts.push(
+                                `Effects (${clipEffects.length}): ${clipEffects.map((e) => e.name).join(", ")}`
+                              );
+                            }
+                            if (project.branding.showShimmer) badgeSummaryParts.push("Gold Shimmer");
+                            const fxCount =
+                              clipEffects.length + (project.branding.showShimmer ? 1 : 0);
+
+                            return (
                             <button
                               type="button"
                               onClick={() => onSelect({ kind: "clip", id: clip.id })}
+                              title={
+                                badgeSummaryParts.length > 0
+                                  ? `${clip.name} · ${badgeSummaryParts.join(" · ")}`
+                                  : clip.name
+                              }
                               onDragOver={(e) => {
                                 if (!onDropFilesOnSlot) return;
                                 e.preventDefault();
@@ -393,25 +420,42 @@ export function StudioTimeline({
                                 <div className="truncate text-[10px] font-semibold text-[#16233b]">
                                   {clip.slotLabel ? `${seg.clipIndex + 1}. ${clip.slotLabel}` : clip.name}
                                 </div>
-                                <div className="flex items-center gap-1 text-[9px] text-[#455b7a]">
-                                  <span>{seg.durationSec.toFixed(1)}s</span>
+                                <div className="flex items-center gap-1 text-[9px] text-[#455b7a] overflow-hidden">
+                                  <span className="shrink-0">{seg.durationSec.toFixed(1)}s</span>
                                   {(clip.speed ?? 1) !== 1 && (
-                                    <span className="rounded bg-[#1e3a5f] px-1 text-[#ffffff]">
+                                    <span className="shrink-0 rounded bg-[#1e3a5f] px-1 text-[#ffffff]">
                                       {clip.speed}×
                                     </span>
                                   )}
                                   {clip.reversed && (
-                                    <span className="rounded bg-[#7c3aed] px-1 text-[#ffffff]">
+                                    <span className="shrink-0 rounded bg-[#7c3aed] px-1 text-[#ffffff]">
                                       REV
                                     </span>
                                   )}
+                                  {hasFilter && (
+                                    <span
+                                      data-clip-filter-badge="true"
+                                      className="shrink-0 rounded bg-[#ea580c] px-1 text-[8px] font-bold text-[#ffffff]"
+                                    >
+                                      ✦ FLT
+                                    </span>
+                                  )}
+                                  {fxCount > 0 && (
+                                    <span
+                                      data-clip-fx-badge="true"
+                                      className="shrink-0 rounded bg-[#c026d3] px-1 text-[8px] font-bold text-[#ffffff]"
+                                    >
+                                      ✨{fxCount > 1 ? `×${fxCount}` : "FX"}
+                                    </span>
+                                  )}
                                   {(clip.keyframes?.length ?? 0) > 0 && (
-                                    <span className="text-[#b88224]">◆</span>
+                                    <span className="shrink-0 text-[#b88224]">◆</span>
                                   )}
                                 </div>
                               </div>
                             </button>
-                          )}
+                            );
+                          })()}
 
                           {/* Per-cut transition button between adjacent clips */}
                           {segIdx > 0 && (

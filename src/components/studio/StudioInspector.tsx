@@ -1,6 +1,7 @@
 "use client";
 
 import { EffectPreviewThumb } from "./EffectPreviewThumb";
+import { toggleColorGrade } from "@/lib/studio/effectStack";
 import { FOCAL_PRESET_POINTS } from "@/lib/studio/smartReframe";
 import type {
   BlendMode,
@@ -851,14 +852,25 @@ export function StudioInspector({
 
         {/* Per-Clip Filter & Label */}
         <div className={CARD_CLS}>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
               Clip Filter &amp; Label
             </span>
-            <span className="text-[10px] font-semibold text-[#1e3a5f]">
-              {FILTER_OPTIONS.find((f) => f.id === (clip.colorGrade ?? "natural"))?.label ??
-                "Natural"}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-semibold text-[#1e3a5f]">
+                {FILTER_OPTIONS.find((f) => f.id === (clip.colorGrade ?? "natural"))?.label ??
+                  "Natural"}
+              </span>
+              {(clip.colorGrade ?? "natural") !== "natural" && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateClip(clip.id, { colorGrade: "natural" })}
+                  className="rounded-md border border-[#fdba74] bg-[#fff7ed] px-1.5 py-0.5 text-[9px] font-semibold text-[#c2410c] hover:bg-[#ffedd5]"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
           <div className="grid grid-cols-3 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
             {FILTER_OPTIONS.map((f) => {
@@ -867,18 +879,34 @@ export function StudioInspector({
                 <button
                   key={f.id}
                   type="button"
-                  onClick={() => onUpdateClip(clip.id, { colorGrade: f.id })}
+                  onClick={() =>
+                    onUpdateClip(clip.id, {
+                      colorGrade: toggleColorGrade(clip.colorGrade, f.id),
+                    })
+                  }
+                  title={
+                    active && f.id !== "natural"
+                      ? `${f.label} active — tap again to switch off`
+                      : `Apply ${f.label} to this clip`
+                  }
                   className={`overflow-hidden rounded-lg border p-1 text-left transition ${
                     active
-                      ? "border-[#1e3a5f] bg-[#e9f2ff] ring-1 ring-[#1e3a5f]/30"
+                      ? "border-[#ea580c] bg-[#fff7ed] ring-1 ring-[#fb923c]/50"
                       : "border-[#dce5f2] bg-[#ffffff] hover:border-[#8da9cf]"
                   }`}
                 >
-                  <EffectPreviewThumb
-                    mode="filter"
-                    colorGrade={f.id}
-                    heightClass="h-[36px]"
-                  />
+                  <div className="relative overflow-hidden rounded">
+                    <EffectPreviewThumb
+                      mode="filter"
+                      colorGrade={f.id}
+                      heightClass="h-[36px]"
+                    />
+                    {active && f.id !== "natural" && (
+                      <span className="absolute right-0.5 top-0.5 rounded-full bg-[#ea580c] px-1 text-[8px] font-bold text-[#ffffff]">
+                        ✓
+                      </span>
+                    )}
+                  </div>
                   <div className="mt-1 truncate text-[9px] font-semibold text-[#16233b]">
                     {f.label}
                   </div>

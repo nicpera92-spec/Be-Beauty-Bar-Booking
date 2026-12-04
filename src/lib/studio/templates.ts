@@ -34,13 +34,13 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
     defaults: {
       transition: "crossfade",
       motionIntensity: "cinematic",
-      colorGrade: "midnight-luxe",
+      colorGrade: "natural",
       accentColor: "#d4b483",
       backgroundColor: "#080b12",
       textColor: "#f8f6f1",
       fontStyle: "editorial",
       showFrameBorder: true,
-      showShimmer: true,
+      showShimmer: false,
       showOutroCard: true,
     },
     slots: [
@@ -117,16 +117,7 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
         animation: "slide-up",
       },
     ],
-    presetEffects: [
-      {
-        type: "shimmer",
-        name: "Gold Shimmer",
-        startSec: 7.6,
-        durationSec: 3.4,
-        intensity: 0.55,
-        speed: 1,
-      },
-    ],
+    presetEffects: [],
   },
   {
     id: "before-after-reveal",
@@ -139,13 +130,13 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
     defaults: {
       transition: "wipe-left",
       motionIntensity: "subtle",
-      colorGrade: "warm-champagne",
+      colorGrade: "natural",
       accentColor: "#e2c391",
       backgroundColor: "#0a0c12",
       textColor: "#ffffff",
       fontStyle: "editorial",
       showFrameBorder: true,
-      showShimmer: true,
+      showShimmer: false,
       showOutroCard: true,
     },
     slots: [
@@ -217,24 +208,7 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
         animation: "pop",
       },
     ],
-    presetEffects: [
-      {
-        type: "light-leak",
-        name: "Warm Light Leak",
-        startSec: 2.4,
-        durationSec: 1.8,
-        intensity: 0.6,
-        speed: 1,
-      },
-      {
-        type: "shimmer",
-        name: "Gold Shimmer",
-        startSec: 5.8,
-        durationSec: 3.0,
-        intensity: 0.5,
-        speed: 1,
-      },
-    ],
+    presetEffects: [],
   },
   {
     id: "before-after-split",
@@ -247,7 +221,7 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
     defaults: {
       transition: "slide-left",
       motionIntensity: "subtle",
-      colorGrade: "editorial-contrast",
+      colorGrade: "natural",
       accentColor: "#d6dce5",
       backgroundColor: "#090b10",
       textColor: "#f8fafc",
@@ -324,16 +298,7 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
         animation: "pop",
       },
     ],
-    presetEffects: [
-      {
-        type: "dreamy-glow",
-        name: "Dreamy Bloom",
-        startSec: 2.5,
-        durationSec: 6.1,
-        intensity: 0.35,
-        speed: 1,
-      },
-    ],
+    presetEffects: [],
   },
   {
     id: "service-spotlight",
@@ -346,13 +311,13 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
     defaults: {
       transition: "zoom-dissolve",
       motionIntensity: "cinematic",
-      colorGrade: "midnight-luxe",
+      colorGrade: "natural",
       accentColor: "#d8c3a5",
       backgroundColor: "#09101d",
       textColor: "#f8f9fb",
       fontStyle: "editorial",
       showFrameBorder: false,
-      showShimmer: true,
+      showShimmer: false,
       showOutroCard: true,
     },
     slots: [
@@ -420,16 +385,7 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
         animation: "slide-up",
       },
     ],
-    presetEffects: [
-      {
-        type: "sparkle-stars",
-        name: "Sparkle Stars",
-        startSec: 5.6,
-        durationSec: 3.2,
-        intensity: 0.45,
-        speed: 1,
-      },
-    ],
+    presetEffects: [],
   },
   {
     id: "champagne-montage",
@@ -442,13 +398,13 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
     defaults: {
       transition: "wipe-left",
       motionIntensity: "dynamic",
-      colorGrade: "warm-champagne",
+      colorGrade: "natural",
       accentColor: "#e5c8a0",
       backgroundColor: "#14100d",
       textColor: "#fffaf2",
       fontStyle: "classic",
       showFrameBorder: false,
-      showShimmer: true,
+      showShimmer: false,
       showOutroCard: true,
     },
     slots: [
@@ -532,16 +488,7 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
         animation: "slide-up",
       },
     ],
-    presetEffects: [
-      {
-        type: "light-leak",
-        name: "Warm Light Leak",
-        startSec: 7.1,
-        durationSec: 2.4,
-        intensity: 0.55,
-        speed: 1.1,
-      },
-    ],
+    presetEffects: [],
   },
   {
     id: "rose-glow",
@@ -554,13 +501,13 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
     defaults: {
       transition: "crossfade",
       motionIntensity: "subtle",
-      colorGrade: "rose-film",
+      colorGrade: "natural",
       accentColor: "#e8b4bc",
       backgroundColor: "#1b1316",
       textColor: "#fff8f9",
       fontStyle: "editorial",
       showFrameBorder: true,
-      showShimmer: true,
+      showShimmer: false,
       showOutroCard: true,
     },
     slots: [
@@ -637,16 +584,7 @@ export const STUDIO_TEMPLATES: StudioTemplateMeta[] = [
         animation: "glow",
       },
     ],
-    presetEffects: [
-      {
-        type: "dreamy-glow",
-        name: "Dreamy Bloom",
-        startSec: 0,
-        durationSec: 10.8,
-        intensity: 0.42,
-        speed: 0.9,
-      },
-    ],
+    presetEffects: [],
   },
 ];
 
@@ -982,20 +920,24 @@ export function applyClipsToProjectSlots(
     }
   }
 
-  // Append any remaining clips to the end of the timeline
+  // Append any remaining clips to the end of the timeline completely untouched (no forced transitions/motion/filters)
   for (const extra of queue) {
-    const prepared: StudioClip = project.useManualTimeline
-      ? {
-          ...extra,
-          durationSec:
-            extra.durationSec ??
-            (extra.kind === "video" && extra.sourceDuration > 0
-              ? Number(Math.min(6, Math.max(1.5, extra.sourceDuration)).toFixed(1))
-              : 3.0),
-          transitionIn: nextClips.length > 0 ? project.transition : "none",
-          transitionDurationSec: 0.5,
-        }
-      : extra;
+    const extraTrans = extra.transitionIn ?? "none";
+    const prepared: StudioClip = {
+      ...extra,
+      ...(project.useManualTimeline
+        ? {
+            durationSec:
+              extra.durationSec ??
+              (extra.kind === "video" && extra.sourceDuration > 0
+                ? Number(Math.min(10, Math.max(1.5, extra.sourceDuration)).toFixed(1))
+                : 3.0),
+          }
+        : {}),
+      transitionIn: extraTrans,
+      transitionDurationSec:
+        extraTrans === "none" ? 0 : extra.transitionDurationSec ?? 0.5,
+    };
     nextClips.push(prepared);
     if (!selectedClipId) selectedClipId = prepared.id;
     appendedCount++;
@@ -1237,7 +1179,7 @@ export function computeTimeline(
     | "branding"
     | "useManualTimeline"
     | "fps"
-  >
+  > & { transition?: StudioProject["transition"] }
 ): ComputedTimeline {
   const fps = project.fps ?? REEL_FPS;
   const clips = project.clips;
@@ -1289,8 +1231,9 @@ export function computeTimeline(
       const segStart = cursor;
       const segEnd = Number((cursor + dur).toFixed(3));
       const transStyle = clip.transitionIn;
+      const effectiveTrans = transStyle ?? project.transition;
       const transDur =
-        i === 0 || transStyle === "none"
+        i === 0 || effectiveTrans === "none"
           ? 0
           : Math.min(clip.transitionDurationSec ?? 0.55, dur * 0.45);
       segments.push({
@@ -1382,6 +1325,7 @@ export function computeTimeline(
       const segEnd = i === clips.length - 1 ? contentBudget : cursor + dur;
       const actualDur = segEnd - segStart;
       const transStyle = clips[i].transitionIn;
+      const effectiveTrans = transStyle ?? project.transition;
       const customTrans = clips[i].transitionDurationSec;
       segments.push({
         kind: "clip",
@@ -1390,7 +1334,7 @@ export function computeTimeline(
         endSec: segEnd,
         durationSec: actualDur,
         transitionInSec:
-          i === 0 || transStyle === "none"
+          i === 0 || effectiveTrans === "none"
             ? 0
             : Math.min(customTrans ?? 0.65, actualDur * 0.35),
         transitionStyle: transStyle,
@@ -1572,9 +1516,9 @@ export function createDefaultProject(opts?: {
     keepClipAudio: false,
     timingMode: "auto",
     durationSec: 12,
-    transition: meta.defaults.transition,
+    transition: "none",
     motionIntensity: meta.defaults.motionIntensity,
-    colorGrade: meta.defaults.colorGrade,
+    colorGrade: "natural",
     useManualTimeline: false,
     showTemplateText: false,
     text: {

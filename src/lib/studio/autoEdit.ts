@@ -36,11 +36,11 @@ export const AUTO_EDIT_VIBES: AutoEditVibeMeta[] = [
   {
     id: "luxury-glow",
     name: "Luxury Glow",
-    tagline: "Smooth cinematic zooms, warm gold shimmer & booking outro.",
+    tagline: "Smooth cinematic zooms, editorial pacing & booking outro.",
     badge: "Signature",
     templateId: "midnight-editorial",
-    colorGrade: "midnight-luxe",
-    filterIntensity: 0.75,
+    colorGrade: "natural",
+    filterIntensity: 1,
     motionIntensity: "cinematic",
     defaultTransition: "crossfade",
     baseClipDurationSec: 2.6,
@@ -55,8 +55,8 @@ export const AUTO_EDIT_VIBES: AutoEditVibeMeta[] = [
     tagline: "Crisp rhythmic cuts for nails, lashes & behind-the-scenes clips.",
     badge: "Trending",
     templateId: "champagne-montage",
-    colorGrade: "warm-champagne",
-    filterIntensity: 0.8,
+    colorGrade: "natural",
+    filterIntensity: 1,
     motionIntensity: "dynamic",
     defaultTransition: "whip-blur",
     baseClipDurationSec: 1.7,
@@ -68,11 +68,11 @@ export const AUTO_EDIT_VIBES: AutoEditVibeMeta[] = [
   {
     id: "before-after",
     name: "Before & After",
-    tagline: "Glowing gold wipe reveal from Before to finished After look.",
+    tagline: "Smooth wipe reveal from Before to finished After look.",
     badge: "Transformation",
     templateId: "before-after-reveal",
-    colorGrade: "warm-champagne",
-    filterIntensity: 0.72,
+    colorGrade: "natural",
+    filterIntensity: 1,
     motionIntensity: "subtle",
     defaultTransition: "wipe-left",
     baseClipDurationSec: 2.8,
@@ -87,8 +87,8 @@ export const AUTO_EDIT_VIBES: AutoEditVibeMeta[] = [
     tagline: "Highlights a salon service, process shots & booking QR end card.",
     badge: "Bookings",
     templateId: "service-spotlight",
-    colorGrade: "clear-glow",
-    filterIntensity: 0.7,
+    colorGrade: "natural",
+    filterIntensity: 1,
     motionIntensity: "cinematic",
     defaultTransition: "zoom-dissolve",
     baseClipDurationSec: 2.6,
@@ -100,11 +100,11 @@ export const AUTO_EDIT_VIBES: AutoEditVibeMeta[] = [
   {
     id: "soft-rose",
     name: "Soft Rose",
-    tagline: "Luminous soft-peach beauty finish with gentle dissolves.",
+    tagline: "Gentle dissolves & soft editorial pacing for beauty showcases.",
     badge: "Soft Luxe",
     templateId: "rose-glow",
-    colorGrade: "rose-film",
-    filterIntensity: 0.75,
+    colorGrade: "natural",
+    filterIntensity: 1,
     motionIntensity: "subtle",
     defaultTransition: "light-leak",
     baseClipDurationSec: 2.7,
@@ -119,8 +119,8 @@ export const AUTO_EDIT_VIBES: AutoEditVibeMeta[] = [
     tagline: "High-energy zoom & light-leak cuts designed to lock onto music.",
     badge: "Music",
     templateId: "champagne-montage",
-    colorGrade: "crisp-studio",
-    filterIntensity: 0.85,
+    colorGrade: "natural",
+    filterIntensity: 1,
     motionIntensity: "dynamic",
     defaultTransition: "zoom-dissolve",
     baseClipDurationSec: 1.5,
@@ -303,9 +303,9 @@ export function buildAutoEditProject(
     }
   }
 
-  // Subtle hero finish effect
+  // Subtle hero finish effect (opt-in only; clean by default)
   const generatedEffects: StudioEffectLayer[] = [];
-  if (options.includeEffect !== false && builtClips.length > 0) {
+  if (options.includeEffect === true && builtClips.length > 0) {
     const fxStart = Math.max(0, runningSec - Math.min(3.0, runningSec * 0.45));
     const fxDur = Math.max(1.2, runningSec - fxStart);
     generatedEffects.push({

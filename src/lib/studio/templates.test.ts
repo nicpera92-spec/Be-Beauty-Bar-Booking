@@ -27,6 +27,13 @@ import {
 import { SFX_PRESETS, generateSfxWavBlob } from "./sfx";
 import { AUTO_EDIT_VIBES, buildAutoEditProject } from "./autoEdit";
 import {
+  MAX_STACKED_EFFECTS_PER_CLIP,
+  getEffectsForRange,
+  resolveEffectTargetRange,
+  toggleColorGrade,
+  toggleVideoEffectOnRange,
+} from "./effectStack";
+import {
   detectBeatGridFromChannelData,
   getTimelineBeatTimes,
   snapClipsToBeats,
@@ -205,7 +212,7 @@ for (const preset of SFX_PRESETS) {
 assert.equal(emptyProj.showTemplateText, false, "Brand card text overlay should default to off");
 assert.equal(emptyProj.branding.logoPosition, "top-left", "Default logo position should be top-left");
 
-// 14. Template timelines build pre-timed placeholder slots, transitions, preset text & effects
+// 14. Template timelines build pre-timed placeholder slots, transitions, preset text & stay clean (no forced filters/effects)
 for (const tpl of STUDIO_TEMPLATES) {
   assert.ok(tpl.slots.length >= 3, `Template ${tpl.id} should define at least 3 slots`);
   const built = applyTemplateTimeline(emptyProj, tpl.id);
@@ -213,7 +220,9 @@ for (const tpl of STUDIO_TEMPLATES) {
   assert.equal(built.clips.length, tpl.slots.length);
   assert.ok(built.clips.every((c) => c.isPlaceholder), `All empty slots should be placeholders for ${tpl.id}`);
   assert.ok((built.textLayers ?? []).length >= 2, `Template ${tpl.id} should include preset text layers`);
-  assert.ok((built.effects ?? []).length >= 1, `Template ${tpl.id} should include preset effects`);
+  assert.equal((built.effects ?? []).length, 0, `Template ${tpl.id} should start without forced preset effects`);
+  assert.equal(built.colorGrade, "natural", `Template ${tpl.id} should start with natural colorGrade`);
+  assert.equal(built.branding.showShimmer, false, `Template ${tpl.id} should start with shimmer off`);
   const tl = computeTimeline(built);
   assert.ok(
     Math.abs(tl.totalDurationSec - getTemplateTotalDuration(tpl)) < 0.25,
@@ -538,6 +547,82 @@ assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher 
   );
   // Original project must not be mutated
   assert.ok(projectWithAllAudio.music, "Original project music must remain intact");
+}
+
+// 24. Clean defaults & naked newly added clips
+{
+  assert.equal(emptyProj.colorGrade, "natural", "New projects start with natural colorGrade");
+  assert.equal(emptyProj.branding.showShimmer, false, "New projects start with shimmer off");
+  assert.equal(emptyProj.transition, "none", "New projects start with cut/no forced transition");
+  assert.equal((emptyProj.effects ?? []).length, 0, "New projects start with zero video effects");
+
+  const plainAdd = applyClipsToProjectSlots(emptyProj, [makeClip("raw-1", "video", 5)]);
+  assert.equal(plainAdd.project.clips[0].transitionIn, "none", "Appended clip stays naked with no transition");
+  assert.equal(plainAdd.project.clips[0].transitionDurationSec, 0);
+
+  // Auto-Edit with default options keeps clean colorGrade and adds no effects unless opted in
+  const cleanAuto = buildAutoEditProject(emptyProj, {
+    vibeId: "luxury-glow",
+    clips: [makeClip("c1", "video", 5), makeClip("c2", "image", 0)],
+  });
+  assert.equal(cleanAuto.project.colorGrade, "natural");
+  assert.equal((cleanAuto.project.effects ?? []).length, 0);
+}
+
+// 25. Effect stacking (toggle off, no duplicates, max 3 per clip, conflict replacement) & filter toggle
+{
+  const clipRange1 = { startSec: 0, endSec: 4, label: "Clip 1", clipId: "c1", clipIndex: 0 };
+  const clipRange2 = { startSec: 4, endSec: 8, label: "Clip 2", clipId: "c2", clipIndex: 1 };
+
+  const r1 = toggleVideoEffectOnRange(emptyProj, "sparkle-stars", "Sparkle Stars", clipRange1);
+  assert.equal(r1.action, "added");
+  assert.equal((r1.project.effects ?? []).length, 1);
+
+  // Re-tapping same effect on overlapping clip toggles it OFF (never duplicates)
+  const toggledOff = toggleVideoEffectOnRange(r1.project, "sparkle-stars", "Sparkle Stars", clipRange1);
+  assert.equal(toggledOff.action, "removed");
+  assert.equal((toggledOff.project.effects ?? []).length, 0);
+
+  // Stack up to MAX_STACKED_EFFECTS_PER_CLIP (3) distinct effects on a clip
+  const r2 = toggleVideoEffectOnRange(r1.project, "dreamy-glow", "Dreamy Glow", clipRange1);
+  assert.equal(r2.action, "added");
+  const r3 = toggleVideoEffectOnRange(r2.project, "vhs", "VHS Retro", clipRange1);
+  assert.equal(r3.action, "added");
+  assert.equal((r3.project.effects ?? []).length, MAX_STACKED_EFFECTS_PER_CLIP);
+
+  // 4th non-conflicting effect hits cap
+  const r4 = toggleVideoEffectOnRange(r3.project, "film-grain", "Film Grain", clipRange1);
+  assert.equal(r4.action, "limit-reached");
+  assert.equal((r4.project.effects ?? []).length, MAX_STACKED_EFFECTS_PER_CLIP);
+
+  // Conflicting effect replaces its sibling even at cap (bw-film replaces vhs)
+  const rConflict = toggleVideoEffectOnRange(r3.project, "bw-film", "B&W Film", clipRange1);
+  assert.equal(rConflict.action, "replaced");
+  assert.equal((rConflict.project.effects ?? []).length, MAX_STACKED_EFFECTS_PER_CLIP);
+  assert.ok((rConflict.project.effects ?? []).some((e) => e.type === "bw-film"));
+  assert.ok(!(rConflict.project.effects ?? []).some((e) => e.type === "vhs"));
+
+  // Effects on a non-overlapping second clip stack independently
+  const secondClip = toggleVideoEffectOnRange(rConflict.project, "light-leak", "Light Leak", clipRange2);
+  assert.equal(secondClip.action, "added");
+  assert.equal(getEffectsForRange(secondClip.project.effects, 0, 4).length, 3);
+  assert.equal(getEffectsForRange(secondClip.project.effects, 4, 8).length, 1);
+
+  // Target range resolution uses selected clip
+  const twoClipProj = {
+    ...emptyProj,
+    useManualTimeline: true,
+    clips: [makeClip("a1", "video", 3), makeClip("a2", "video", 4)],
+  };
+  const twoTl = computeTimeline(twoClipProj);
+  const target = resolveEffectTargetRange(twoClipProj, twoTl, { kind: "clip", id: "a2" }, 0);
+  assert.equal(target.clipId, "a2");
+  assert.ok(Math.abs(target.startSec - 3) < 0.05);
+
+  // Filter toggle: tapping active filter turns it OFF to natural; tapping another replaces it
+  assert.equal(toggleColorGrade("natural", "rose-film"), "rose-film");
+  assert.equal(toggleColorGrade("rose-film", "rose-film"), "natural");
+  assert.equal(toggleColorGrade("rose-film", "warm-champagne"), "warm-champagne");
 }
 
 console.log("All Content Studio + CapCut engine unit tests passed!");
