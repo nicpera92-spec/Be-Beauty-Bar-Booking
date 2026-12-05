@@ -80,6 +80,7 @@ Time: **Time**
 Your deposit has been received. Here are your booking details:
 
 Service: **Service**
+Technician: **Technician**
 Date: **Date**
 Time: **Time**
 
@@ -97,13 +98,14 @@ See all your bookings: **My bookings link**
 
 — **Salon name**`,
   bookingConfirmedCustomerSms:
-    "Hi **Customer name**, your booking at **Salon name** is confirmed. **Service** on **Date** at **Time**. We look forward to seeing you! Cancel here: **Cancel link** (deposit non-refundable within 48hrs) Your bookings: **My bookings link**",
+    "Hi **Customer name**, your booking at **Salon name** is confirmed. **Service** with **Technician** on **Date** at **Time**. We look forward to seeing you! Cancel here: **Cancel link** (deposit non-refundable within 48hrs) Your bookings: **My bookings link**",
 
   bookingConfirmedOwnerSubject: "Booking confirmed – **Customer name**",
   bookingConfirmedOwnerBody: `A deposit has been received.
 
 Customer: **Customer name**
 Service: **Service**
+Technician: **Technician**
 Date: **Date**
 Time: **Time**
 
@@ -169,6 +171,7 @@ Refund: **Refund details**
 Your appointment has been moved. Here are your new booking details:
 
 Service: **Service**
+Technician: **Technician**
 Date: **Date**
 Time: **Time**
 
@@ -186,13 +189,14 @@ Cancel your booking: **Cancel link**
 
 — **Salon name**`,
   rescheduleCustomerSms:
-    "Hi **Customer name**, your **Service** at **Salon name** is now on **Date** at **Time**. Your deposit has been carried over. See you then!",
+    "Hi **Customer name**, your **Service** with **Technician** at **Salon name** is now on **Date** at **Time**. Your deposit has been carried over. See you then!",
 
   rescheduleOwnerSubject: "Booking moved – **Customer name**",
   rescheduleOwnerBody: `A customer moved their booking using the link in their confirmation.
 
 Customer: **Customer name**
 Service: **Service**
+Technician: **Technician**
 New date: **Date**
 New time: **Time**
 Previously: **Previous date** at **Previous time**

@@ -75,16 +75,19 @@ function bookingVars(
     startTime: string;
     endTime: string;
     service: { name: string };
+    technician?: { name: string } | null;
   },
   businessName: string,
   extra?: Record<string, string>
 ) {
   const dayLabel = formatBookingDate(booking.date, "EEEE, d MMMM yyyy");
   const time = `${booking.startTime} – ${booking.endTime}`;
+  const technicianName =
+    extra?.technicianName?.trim() || booking.technician?.name?.trim() || "";
   return {
     customerName: booking.customerName,
     serviceName: booking.service.name,
-    technicianName: extra?.technicianName ?? "",
+    technicianName,
     date: dayLabel,
     time,
     businessName,
@@ -165,7 +168,7 @@ export async function sendBookingConfirmationEmails(bookingId: string): Promise<
   try {
     const booking = await prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { service: true },
+      include: { service: true, technician: true },
     });
     if (!booking || booking.status !== "confirmed") {
       return { ok: false, error: "Booking not found or not confirmed" };

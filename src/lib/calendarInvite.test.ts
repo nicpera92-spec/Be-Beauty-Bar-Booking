@@ -118,4 +118,68 @@ assert(
   "email renders a clean My Bookings link"
 );
 
+// --- Technician on confirmation / reschedule emails ---
+const techToken = friendlyToken("Technician");
+assert(
+  defaults.bookingConfirmedCustomerBody.includes(`Technician: ${techToken}`),
+  "default confirmation email lists Technician after Service"
+);
+assert(
+  defaults.bookingConfirmedOwnerBody.includes(`Technician: ${techToken}`),
+  "owner confirmation email lists Technician"
+);
+assert(
+  defaults.rescheduleCustomerBody.includes(`Technician: ${techToken}`),
+  "reschedule confirmation email lists Technician"
+);
+assert(
+  defaults.bookingConfirmedCustomerSms.includes(`with ${techToken}`),
+  "confirmation SMS mentions technician"
+);
+const savedNoTech = resolveNotificationMessages({
+  bookingConfirmedCustomerBody:
+    "Hi **Customer name**!\n\nService: **Service**\nDate: **Date**\nTime: **Time**\n\n— **Salon name**",
+  bookingConfirmedCustomerSms: "Hi **Customer name**, you're booked for **Service** on **Date**!",
+  rescheduleCustomerBody:
+    "Moved.\n\nService: **Service**\nDate: **Date**\nTime: **Time**\n\n— **Salon name**",
+});
+assert(
+  savedNoTech.bookingConfirmedCustomerBody.includes(`Service: ${friendlyToken("Service")}\nTechnician: ${techToken}\nDate:`),
+  "saved confirmation email gets Technician line after Service"
+);
+assert(
+  savedNoTech.rescheduleCustomerBody.includes(`Technician: ${techToken}`),
+  "saved reschedule email gets Technician line"
+);
+assert(
+  savedNoTech.bookingConfirmedCustomerSms.includes(`with ${techToken}`),
+  "saved confirmation SMS gets with Technician"
+);
+const confHtml = renderEmailBody(defaults.bookingConfirmedCustomerBody, {
+  customerName: "Alex",
+  serviceName: "Gel Manicure",
+  technicianName: "Svitlana",
+  date: "Saturday, 20 June 2026",
+  time: "14:00 – 15:00",
+  businessName: "Be Beauty Bar",
+  calendarLink: "https://bbbar.co.uk/booking/bk1#calendar",
+  directionsLink: maps,
+  cancelLink: "https://bbbar.co.uk/cancel/bk1/sig",
+  myBookingsLink: "https://bbbar.co.uk/my-bookings",
+});
+assert(confHtml.includes("Technician: Svitlana"), "rendered confirmation shows technician name");
+assert(confHtml.includes("Service: Gel Manicure<br>Technician: Svitlana<br>Date:"), "technician sits after Service");
+const noTechHtml = renderEmailBody(defaults.bookingConfirmedCustomerBody, {
+  customerName: "Alex",
+  serviceName: "Gel Manicure",
+  technicianName: "",
+  date: "Saturday, 20 June 2026",
+  time: "14:00 – 15:00",
+  businessName: "Be Beauty Bar",
+});
+assert(!noTechHtml.includes("Technician:"), "blank technician omits the Technician line");
+assert(!noTechHtml.includes("TBD"), "blank technician does not show TBD");
+assert(summer.description.includes(" with Svitlana"), "ICS description includes technician when assigned");
+assert(!winter.description.includes(" with "), "ICS description omits technician when none assigned");
+
 console.log("calendarInvite: all checks passed");

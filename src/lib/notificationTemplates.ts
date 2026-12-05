@@ -218,6 +218,19 @@ function substituteTokenLabel(label: string, vars: Record<string, string>): stri
   return key ? (vars[key] ?? "") : label;
 }
 
+/**
+ * Drop blank technician placeholders so messages never show "Technician: " or
+ * a dangling "with " when no technician name was supplied.
+ */
+export function omitEmptyTechnicianText(text: string): string {
+  return text
+    .replace(/(^|\n)Technician:\s*(?=\n|$)/g, "$1")
+    // Empty token leaves "with  next" (double space) or "with " before a connector.
+    .replace(/\swith(?:\s{2,}|\s+(?=(?:on|at|—|,|\.|!|\?|\n|$)))/gi, " ")
+    .replace(/[^\S\n]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n");
+}
+
 export function applyTemplate(template: string, vars: Record<string, string>): string {
   const tokenRe = getMessageTokenRegex();
   const withFriendly = template.replace(tokenRe, (...parts) => {
@@ -225,7 +238,8 @@ export function applyTemplate(template: string, vars: Record<string, string>): s
     if (match[4]) return vars[match[4]] ?? "";
     return substituteTokenLabel(labelFromTokenMatch(match), vars);
   });
-  return withFriendly.replace(/\{\{(\w+)\}\}/g, (_, key: string) => vars[key] ?? "");
+  const filled = withFriendly.replace(/\{\{(\w+)\}\}/g, (_, key: string) => vars[key] ?? "");
+  return omitEmptyTechnicianText(filled);
 }
 
 export const MESSAGE_PREVIEW_SAMPLE: Record<string, string> = {
@@ -404,14 +418,49 @@ function ensureCancelLink(messages: NotificationMessages): NotificationMessages 
   return result;
 }
 
+/** Saved confirmation/reschedule templates get a Technician line after Service when missing. */
+function ensureTechnicianInBookingDetails(messages: NotificationMessages): NotificationMessages {
+  const serviceToken = friendlyToken("Service");
+  const techToken = friendlyToken("Technician");
+  const result = { ...messages };
+  const emailKeys: (keyof NotificationMessages)[] = [
+    "bookingConfirmedCustomerBody",
+    "bookingConfirmedOwnerBody",
+    "rescheduleCustomerBody",
+    "rescheduleOwnerBody",
+  ];
+  for (const key of emailKeys) {
+    const body = result[key];
+    if (body.includes(techToken)) continue;
+    const serviceLine = `Service: ${serviceToken}`;
+    if (body.includes(serviceLine)) {
+      result[key] = body.replace(serviceLine, `${serviceLine}\nTechnician: ${techToken}`);
+    }
+  }
+  const smsKeys: (keyof NotificationMessages)[] = [
+    "bookingConfirmedCustomerSms",
+    "rescheduleCustomerSms",
+  ];
+  for (const key of smsKeys) {
+    const sms = result[key];
+    if (sms.includes(techToken) || !sms.includes(serviceToken)) continue;
+    result[key] = sms.replace(serviceToken, `${serviceToken} with ${techToken}`);
+  }
+  return result;
+}
+
 export function resolveNotificationMessages(stored: unknown): NotificationMessages {
   const defaults = { ...DEFAULT_NOTIFICATION_MESSAGES };
   if (!stored || typeof stored !== "object") {
-    return ensureCancelLink(normalizeAllNotificationMessages(defaults));
+    return ensureTechnicianInBookingDetails(
+      ensureCancelLink(normalizeAllNotificationMessages(defaults))
+    );
   }
   const partial = stored as Partial<NotificationMessages>;
   const merged = { ...defaults, ...partial };
-  return ensureCancelLink(normalizeAllNotificationMessages(merged));
+  return ensureTechnicianInBookingDetails(
+    ensureCancelLink(normalizeAllNotificationMessages(merged))
+  );
 }
 
 export function buildBookLink(
