@@ -134,6 +134,7 @@ import {
   TRANSITION_OPTIONS,
 } from "./StudioInspector";
 import { StudioTimeline } from "./StudioTimeline";
+import { CapCutMobileAnimationsSheet } from "./CapCutMobileAnimationsSheet";
 
 const STUDIO_TUTORIAL_STEPS: TutorialStep[] = [
   {
@@ -544,7 +545,7 @@ export function CapCutStudio({
   businessAddress,
 }: CapCutStudioProps) {
   const router = useRouter();
-  const { theme, toggleTheme } = useStudioTheme();
+  const { theme, setTheme, toggleTheme } = useStudioTheme();
   const canvasHandleRef = useRef<StudioCanvasHandle | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const autoEditInputRef = useRef<HTMLInputElement | null>(null);
@@ -629,7 +630,10 @@ export function CapCutStudio({
   const [useStockPreview, setUseStockPreview] = useState(true);
   const [hoveredEffectType, setHoveredEffectType] = useState<VideoEffectType | null>(null);
   const [mobilePreviewRatio, setMobilePreviewRatio] = useState(DEFAULT_MOBILE_PREVIEW_RATIO);
-  const [pinTimeline, setPinTimeline] = useState(false);
+  const [pinTimeline, setPinTimeline] = useState(true);
+  /** Mobile CapCut-style animations bottom sheet (keeps preview visible). */
+  const [mobileAnimSheetOpen, setMobileAnimSheetOpen] = useState(false);
+  const [mobileAnimTab, setMobileAnimTab] = useState<"in" | "out" | "combo">("in");
   /** When pinch/pan zooms the preview past its frame, let edges paint over the editor below. */
   const [previewOverflowing, setPreviewOverflowing] = useState(false);
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
@@ -647,6 +651,20 @@ export function CapCutStudio({
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
+
+  // CapCut mobile reel: charcoal/cyan dark canvas so portrait framing is obvious.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!window.matchMedia("(min-width: 1024px)").matches) {
+      setTheme("dark");
+      setPinTimeline(true);
+      setMobilePreviewRatio((r) => Math.max(r, 0.48));
+    }
+  }, [setTheme]);
+
+  useEffect(() => {
+    if (selection.kind !== "clip") setMobileAnimSheetOpen(false);
+  }, [selection]);
 
   // Modals & status
   const [notice, setNotice] = useState<{ type: "ok" | "error" | "info"; text: string } | null>(
@@ -5294,7 +5312,10 @@ export function CapCutStudio({
     ) : null;
 
   return (
-    <div className="studio-bright-theme fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#f4f7fc] text-[#16233b] select-none">
+    <div
+      data-capcut-mobile={!isDesktop ? "true" : "false"}
+      className="studio-bright-theme fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#f4f7fc] text-[#16233b] select-none"
+    >
       {/* Hidden file inputs */}
       <input
         ref={mediaInputRef}
@@ -5513,10 +5534,11 @@ export function CapCutStudio({
 
           <button
             type="button"
+            data-export-btn="true"
             onClick={() => setShowExportModal(true)}
             title="Export final video"
             aria-label="Export video"
-            className="inline-flex h-[36px] sm:h-8 items-center gap-1 rounded-lg bg-gradient-to-r from-[#6366f1] via-[#8b5cf6] to-[#ec4899] px-2.5 sm:px-3 text-xs font-bold text-[#ffffff] shadow-[0_3px_10px_rgba(124,58,237,0.3)] hover:opacity-95 touch-manipulation transition"
+            className="inline-flex h-[36px] sm:h-8 items-center gap-1 rounded-lg bg-[#06b6d4] px-2.5 sm:px-3 text-xs font-bold text-[#041016] shadow-[0_3px_10px_rgba(6,182,212,0.35)] hover:bg-[#22d3ee] touch-manipulation transition lg:bg-gradient-to-r lg:from-[#6366f1] lg:via-[#8b5cf6] lg:to-[#ec4899] lg:text-[#ffffff] lg:shadow-[0_3px_10px_rgba(124,58,237,0.3)]"
           >
             <span>Export</span>
           </button>
@@ -5824,7 +5846,7 @@ export function CapCutStudio({
         >
           <div
             data-mobile-preview-pane="true"
-            className={`shrink-0 bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.25),transparent_50%),radial-gradient(circle_at_85%_22%,rgba(244,114,182,0.20),transparent_50%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.20),transparent_55%)] ${
+            className={`shrink-0 bg-[#0a0e14] bg-[radial-gradient(circle_at_50%_40%,rgba(6,182,212,0.12),transparent_55%),radial-gradient(circle_at_20%_80%,rgba(30,41,59,0.9),transparent_50%)] ${
               previewOverflowing
                 ? "relative z-40 overflow-visible"
                 : "overflow-hidden"
@@ -5910,16 +5932,25 @@ export function CapCutStudio({
           {/* Active Filters & Effects Indicator Bar (Mobile) */}
           {activeIndicatorsBar}
 
-          {/* Compact Horizontally-Scrollable Mobile Transport Bar */}
-          <div className="flex h-[44px] shrink-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto border-b border-[#e2e7f4] bg-[#ffffff] px-1.5">
+          {/* Compact Mobile Transport: expand · play · time · undo/redo (CapCut reel layout) */}
+          <div className="flex h-[44px] shrink-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto border-b border-[#1e2633] bg-[#121821] px-1.5">
             <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setFullscreenPreview(true)}
+                className="flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-lg border border-[#2a3344] bg-[#1a2230] text-xs text-[#67e8f9] touch-manipulation"
+                title="Expand preview"
+                aria-label="Expand preview"
+              >
+                ⛶
+              </button>
               <button
                 type="button"
                 data-play-btn="true"
                 data-play-scope={playbackRange.isScoped ? "selection" : "full"}
                 onClick={() => handleTogglePlay()}
-                className={`flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6366f1] via-[#8b5cf6] to-[#ec4899] text-xs text-[#ffffff] shadow-sm touch-manipulation ${
-                  playbackRange.isScoped ? "ring-2 ring-[#6366f1]/45 ring-offset-1" : ""
+                className={`flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full bg-[#06b6d4] text-xs text-[#041016] shadow-sm touch-manipulation ${
+                  playbackRange.isScoped ? "ring-2 ring-[#67e8f9]/55 ring-offset-1 ring-offset-[#121821]" : ""
                 }`}
                 title={
                   isPlaying
@@ -5938,13 +5969,33 @@ export function CapCutStudio({
               >
                 {isPlaying ? "❚❚" : "▶"}
               </button>
-              <span className="font-mono text-[11px] font-bold text-[#4f46e5] whitespace-nowrap">
+              <span className="font-mono text-[11px] font-bold text-[#67e8f9] whitespace-nowrap">
                 {currentTime.toFixed(1)}s
-                <span className="font-normal text-[#6f829e]">
+                <span className="font-normal text-[#7c8aa0]">
                   /{timeline.totalDurationSec.toFixed(1)}s
                 </span>
               </span>
               {selectionPlaybackChip}
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={undoStack.length === 0}
+                className="flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-lg border border-[#2a3344] bg-[#1a2230] text-xs text-[#e8eef8] disabled:opacity-35 touch-manipulation"
+                title="Undo"
+                aria-label="Undo"
+              >
+                ↶
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                className="flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-lg border border-[#2a3344] bg-[#1a2230] text-xs text-[#e8eef8] disabled:opacity-35 touch-manipulation"
+                title="Redo"
+                aria-label="Redo"
+              >
+                ↷
+              </button>
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
@@ -6043,33 +6094,122 @@ export function CapCutStudio({
               />
             );
 
+            const mobileClipTools =
+              selectedRealClip && !mobileAnimSheetOpen ? (
+                <div
+                  data-mobile-clip-tools="true"
+                  className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto border-t border-[#1e2633] bg-[#121821] px-2 py-1.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelection({ kind: "none" })}
+                    className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[#2a3344] bg-[#1a2230] px-2 text-[10px] font-bold text-[#9aa8bc] touch-manipulation"
+                  >
+                    ← Tools
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSplitAtPlayhead}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#2a3344] bg-[#1a2230] px-2 text-[10px] font-semibold text-[#e8eef8] touch-manipulation"
+                  >
+                    ✂ Split
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextMuted = !selectedRealClip.muted;
+                      handleUpdateClip(selectedRealClip.id, { muted: nextMuted });
+                    }}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#2a3344] bg-[#1a2230] px-2 text-[10px] font-semibold text-[#e8eef8] touch-manipulation"
+                  >
+                    {selectedRealClip.muted ? "🔇 Vol" : "🔊 Vol"}
+                  </button>
+                  <button
+                    type="button"
+                    data-open-animations="true"
+                    onClick={() => {
+                      setMobileAnimTab("in");
+                      setMobileAnimSheetOpen(true);
+                    }}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#06b6d4]/50 bg-[#0e3a45] px-2 text-[10px] font-bold text-[#67e8f9] touch-manipulation"
+                  >
+                    ✦ Anim
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openTool("effects")}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#2a3344] bg-[#1a2230] px-2 text-[10px] font-semibold text-[#e8eef8] touch-manipulation"
+                  >
+                    ✧ FX
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cur = selectedRealClip.speed ?? 1;
+                      const steps = [0.5, 0.75, 1, 1.25, 1.5, 2];
+                      const idx = steps.findIndex((s) => Math.abs(s - cur) < 0.05);
+                      const next = steps[(idx + 1) % steps.length];
+                      handleUpdateClip(selectedRealClip.id, { speed: next });
+                    }}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#2a3344] bg-[#1a2230] px-2 text-[10px] font-semibold text-[#e8eef8] touch-manipulation"
+                  >
+                    ⚡ {selectedRealClip.speed ?? 1}×
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleDeleteClip(selectedRealClip.id);
+                      showToast("info", "Clip deleted — Undo to restore.");
+                    }}
+                    className="ml-auto inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#7f1d1d] bg-[#3f1212] px-2 text-[10px] font-semibold text-[#fda4af] touch-manipulation"
+                  >
+                    🗑 Delete
+                  </button>
+                </div>
+              ) : null;
+
+            const mobileAnimSheet =
+              mobileAnimSheetOpen && selectedRealClip ? (
+                <CapCutMobileAnimationsSheet
+                  clip={selectedRealClip}
+                  tab={mobileAnimTab}
+                  onTabChange={setMobileAnimTab}
+                  onApply={(patch) => handleUpdateClip(selectedRealClip.id, patch)}
+                  onConfirm={() => setMobileAnimSheetOpen(false)}
+                />
+              ) : null;
+
             if (mobileSheet === "timeline") {
               return (
-                <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]">
+                <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#0d121a]">
                   {selectionActionBar}
                   <div
                     data-mobile-timeline-pane="true"
-                    className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]"
+                    className="flex-1 min-h-0 overflow-hidden bg-[#0d121a]"
                   >
                     {mobileTimelineEl}
                   </div>
                   {sectionEditsBar}
+                  {mobileClipTools}
+                  {mobileAnimSheet}
                 </div>
               );
             }
 
             if (pinTimeline) {
               return (
-                <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]">
+                <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#0d121a]">
                   {selectionActionBar}
                   <div
                     data-mobile-timeline-pane="true"
                     data-pinned-timeline="true"
-                    className="h-[108px] [@media(min-height:740px)]:h-[136px] shrink-0 overflow-hidden border-b border-[#dbe4f0]"
+                    className="h-[108px] [@media(min-height:740px)]:h-[136px] shrink-0 overflow-hidden border-b border-[#1e2633]"
                   >
                     {mobileTimelineEl}
                   </div>
                   {sectionEditsBar}
+                  {mobileClipTools}
+                  {mobileAnimSheet}
                   <div
                     data-pinned-drawer="true"
                     className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]"

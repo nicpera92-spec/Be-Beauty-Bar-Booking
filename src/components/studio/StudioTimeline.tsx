@@ -91,6 +91,8 @@ export function StudioTimeline({
     currentClientY: number;
     dropIndex: number;
     armed: boolean;
+    /** True after the lift keyframe settles — ghost follows the finger freely. */
+    lifted: boolean;
     label: string;
   };
   type TrimDragState = {
@@ -336,9 +338,17 @@ export function StudioTimeline({
         currentClientY: startClientY,
         dropIndex,
         armed: true,
+        lifted: false,
         label,
       };
       setReorderDrag(next);
+      // Settle the pick-up animation, then follow the finger freely.
+      window.setTimeout(() => {
+        const cur = reorderDragRef.current;
+        if (cur?.clipId === clipId && cur.armed && !cur.lifted) {
+          setReorderDrag({ ...cur, lifted: true });
+        }
+      }, 160);
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         try {
           navigator.vibrate?.(12);
@@ -347,6 +357,68 @@ export function StudioTimeline({
         }
       }
     }, REORDER_LONG_PRESS_MS);
+  };
+
+  const applyReorderPointer = (clientX: number, clientY: number, pointerId: number) => {
+    const active = reorderDragRef.current;
+    if (!active || !active.armed || pointerId !== active.pointerId) return;
+    const xInTrack = trackXFromClientX(clientX);
+    const dropIndex = dropIndexFromTrackXZoomed(
+      xInTrack,
+      reorderableSegments,
+      active.clipId,
+      zoomRef.current
+    );
+    setReorderDrag({
+      ...active,
+      currentClientX: clientX,
+      currentClientY: clientY,
+      dropIndex,
+      lifted: true,
+    });
+
+    const scroller = scrollRef.current;
+    if (scroller) {
+      const rect = scroller.getBoundingClientRect();
+      const edge = 48;
+      // Scroll both directions so backward reorder can reach earlier clips.
+      if (clientX < rect.left + edge) scroller.scrollLeft -= 18;
+      else if (clientX > rect.right - edge) scroller.scrollLeft += 18;
+    }
+  };
+
+  const finishReorderPointer = (clientX: number, pointerId: number, targetEl?: HTMLElement) => {
+    clearLongPressTimer();
+    if (targetEl) {
+      try {
+        targetEl.style.touchAction = "";
+        targetEl.releasePointerCapture?.(pointerId);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (scrollRef.current) scrollRef.current.style.touchAction = "";
+    const active = reorderDragRef.current;
+    if (!active || pointerId !== active.pointerId) {
+      return;
+    }
+    // Recompute drop from final finger X so backward drops aren't stale.
+    const finalDrop = dropIndexFromTrackXZoomed(
+      trackXFromClientX(clientX),
+      reorderableSegments,
+      active.clipId,
+      zoomRef.current
+    );
+    const { clipId, fromIndex, armed } = active;
+    setReorderDrag(null);
+    if (!armed) return;
+    suppressClickRef.current = true;
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 80);
+    if (finalDrop !== fromIndex) {
+      onReorderClipRef.current?.(clipId, finalDrop);
+    }
   };
 
   const updateClipReorderDrag = (e: React.PointerEvent<HTMLElement>) => {
@@ -370,62 +442,37 @@ export function StudioTimeline({
 
     if (!active || !active.armed || e.pointerId !== active.pointerId) return;
     e.preventDefault();
-    const xInTrack = trackXFromClientX(e.clientX);
-    const dropIndex = dropIndexFromTrackXZoomed(
-      xInTrack,
-      reorderableSegments,
-      active.clipId,
-      zoomRef.current
-    );
-    setReorderDrag({
-      ...active,
-      currentClientX: e.clientX,
-      currentClientY: e.clientY,
-      dropIndex,
-    });
-
-    const scroller = scrollRef.current;
-    if (scroller) {
-      const rect = scroller.getBoundingClientRect();
-      const edge = 48;
-      // Scroll both directions so backward reorder can reach earlier clips.
-      if (e.clientX < rect.left + edge) scroller.scrollLeft -= 18;
-      else if (e.clientX > rect.right - edge) scroller.scrollLeft += 18;
-    }
+    applyReorderPointer(e.clientX, e.clientY, e.pointerId);
   };
 
   const endClipReorderDrag = (e: React.PointerEvent) => {
-    clearLongPressTimer();
-    const targetEl = e.currentTarget as HTMLElement;
-    try {
-      targetEl.style.touchAction = "";
-      targetEl.releasePointerCapture?.(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    if (scrollRef.current) scrollRef.current.style.touchAction = "";
-    const active = reorderDragRef.current;
-    if (!active || e.pointerId !== active.pointerId) {
-      return;
-    }
-    // Recompute drop from final finger X so backward drops aren't stale.
-    const finalDrop = dropIndexFromTrackXZoomed(
-      trackXFromClientX(e.clientX),
-      reorderableSegments,
-      active.clipId,
-      zoomRef.current
-    );
-    const { clipId, fromIndex, armed } = active;
-    setReorderDrag(null);
-    if (!armed) return;
-    suppressClickRef.current = true;
-    window.setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 80);
-    if (finalDrop !== fromIndex) {
-      onReorderClipRef.current?.(clipId, finalDrop);
-    }
+    finishReorderPointer(e.clientX, e.pointerId, e.currentTarget as HTMLElement);
   };
+
+  // Window-level tracking so the lifted section can move backward/forward
+  // even if the finger leaves the original clip hit-target.
+  useEffect(() => {
+    if (!reorderDrag?.armed) return;
+    const pointerId = reorderDrag.pointerId;
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      ev.preventDefault();
+      applyReorderPointer(ev.clientX, ev.clientY, ev.pointerId);
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      finishReorderPointer(ev.clientX, ev.pointerId);
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only rebind when arm/pointer changes
+  }, [reorderDrag?.armed, reorderDrag?.pointerId, reorderableSegments]);
 
   const handleClipSelectClick = (clipId: string, seekSec: number) => {
     if (suppressClickRef.current || reorderDragRef.current || trimDragRef.current) return;
@@ -1094,13 +1141,13 @@ export function StudioTimeline({
             {reorderDrag?.armed && (
               <div
                 data-reorder-lift-ghost="true"
-                className="pointer-events-none fixed z-[80] flex items-center gap-1.5 rounded-xl border-2 border-[#4f46e5] bg-[#eef2ff] px-2 shadow-[0_12px_28px_rgba(79,70,229,0.35)] transition-transform duration-150 ease-out"
+                data-reorder-lifted={reorderDrag.lifted ? "true" : "false"}
+                className="pointer-events-none fixed z-[80] flex items-center gap-1.5 rounded-xl border-2 border-[#4f46e5] bg-[#eef2ff] px-2 shadow-[0_18px_36px_rgba(79,70,229,0.45)] studio-reorder-lift-ghost"
                 style={{
                   left: reorderDrag.currentClientX - Math.min(reorderDrag.grabOffsetX, reorderDrag.widthPx * 0.45),
                   top: reorderDrag.currentClientY - reorderDrag.heightPx * 0.55,
                   width: reorderDrag.widthPx,
                   height: reorderDrag.heightPx,
-                  transform: "translateY(-10px) scale(1.06) rotate(-1.5deg)",
                 }}
               >
                 <span className="truncate text-[11px] font-bold text-[#312e81]">
