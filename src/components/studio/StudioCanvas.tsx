@@ -74,6 +74,8 @@ interface StudioCanvasProps {
   onCancelFocalPick?: () => void;
   onFillSlotClick?: (clipId: string) => void;
   onDropFilesOnSlot?: (clipId: string, files: FileList) => void;
+  /** Fired when preview-only view zoom/pan overflows the stage frame (parent can raise z-index). */
+  onViewOverflowChange?: (overflowing: boolean) => void;
 }
 
 export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(function StudioCanvas(
@@ -96,6 +98,7 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     onCancelFocalPick,
     onFillSlotClick,
     onDropFilesOnSlot,
+    onViewOverflowChange,
   },
   ref
 ) {
@@ -927,6 +930,11 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
         Math.abs(selectedTransformValues.panY - selectedTransformValues.defaultPanY) > 0.02)
   );
 
+  useEffect(() => {
+    onViewOverflowChange?.(hasNonDefaultView);
+    return () => onViewOverflowChange?.(false);
+  }, [hasNonDefaultView, onViewOverflowChange]);
+
   const handleResetTransform = useCallback(() => {
     if (hasNonDefaultView) {
       setViewTransform({ scale: 1, rotation: 0, panX: 0, panY: 0 });
@@ -1275,7 +1283,10 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
 
   return (
     <div
-      className="relative flex h-full w-full items-center justify-center overflow-hidden p-1.5 sm:p-3"
+      data-preview-overflow={hasNonDefaultView ? "true" : "false"}
+      className={`relative flex h-full w-full items-center justify-center p-1.5 sm:p-3 ${
+        hasNonDefaultView ? "z-40 overflow-visible" : "overflow-hidden"
+      }`}
       onDragOver={(e) => {
         if (!activePlaceholder || !onDropFilesOnSlot) return;
         e.preventDefault();
@@ -1295,9 +1306,9 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
       <div
         ref={stageWrapperRef}
         data-preview-stage="true"
-        className={`relative flex items-center justify-center overflow-hidden rounded-2xl border-2 bg-[#0f172a] shadow-[0_18px_42px_rgba(99,102,241,0.18),0_4px_14px_rgba(236,72,153,0.10)] transition-colors ${
-          isDragOver ? "border-[#ec4899] ring-4 ring-[#ec4899]/30" : "border-[#ffffff]"
-        }`}
+        className={`relative flex items-center justify-center rounded-2xl border-2 bg-[#0f172a] shadow-[0_18px_42px_rgba(99,102,241,0.18),0_4px_14px_rgba(236,72,153,0.10)] transition-colors ${
+          hasNonDefaultView ? "z-40 overflow-visible" : "overflow-hidden"
+        } ${isDragOver ? "border-[#ec4899] ring-4 ring-[#ec4899]/30" : "border-[#ffffff]"}`}
         style={{
           aspectRatio: `${canvasW} / ${canvasH}`,
           maxHeight: "100%",
@@ -1319,10 +1330,14 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
               ? {
                   transform: `translate(${viewTransform.panX}px, ${viewTransform.panY}px) scale(${viewTransform.scale}) rotate(${viewTransform.rotation}deg)`,
                   transformOrigin: "center center",
+                  position: "relative",
+                  zIndex: 50,
                 }
               : undefined
           }
           className={`block h-full w-full touch-none ${
+            hasNonDefaultView ? "shadow-[0_12px_40px_rgba(15,23,42,0.45)]" : ""
+          } ${
             pickingFocalClipId
               ? "cursor-crosshair"
               : isDraggableSelection

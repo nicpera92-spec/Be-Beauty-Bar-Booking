@@ -347,10 +347,9 @@ export function StudioInspector({
         <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#eaf1fb] text-base text-[#1e3a5f]">
           ✦
         </div>
-        <p className="font-semibold text-[#16233b]">Tap any item to customize</p>
+        <p className="font-semibold text-[#16233b]">Tap a clip to edit</p>
         <p className="leading-relaxed">
-          Select a clip, text, sticker, overlay, effect, or audio track on the timeline below to
-          adjust its speed, motion, transitions, animations, or green screen.
+          Choose something on the timeline — clip, text, sticker, or sound — then tweak it here.
         </p>
       </div>
     );

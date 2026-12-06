@@ -83,6 +83,7 @@ import {
   getTemplateTotalDuration,
   splitClipAtTime,
 } from "@/lib/studio/templates";
+import { reorderClipsById } from "@/lib/studio/timelineReorder";
 import type {
   AspectRatio,
   AutoEditVibeId,
@@ -130,26 +131,22 @@ import { StudioTimeline } from "./StudioTimeline";
 const STUDIO_TUTORIAL_STEPS: TutorialStep[] = [
   {
     title: "Welcome to Studio",
-    body: "Use One-Tap Auto-Edit in Templates to turn raw photos & clips into a finished salon Reel, or load a pre-timed template with slots.",
-    tip: "On phone, drag the divider handle between the video and timeline to resize them.",
+    body: "Add photos or videos, or open Templates for a ready-made salon Reel. Everything edits and exports on your device.",
+    tip: "On phone, drag the handle between the preview and timeline to resize them.",
   },
   {
-    title: "1. Auto-Edit, Templates & My Templates",
-    body: "In Templates, pick a vibe + clips for an instant editable montage, tap empty slots to fill them, or tap Save as My Template to reuse your favourite layout.",
+    title: "1. Add, edit, look good",
+    body: "Use Add for media, Edit for the selected clip, and Look for effects, filters, and color. Advanced tools live one tap away under More.",
   },
   {
-    title: "2. Beat-Sync & Smart Reframe",
-    body: "Upload music in Audio and tap Snap Cuts to Beat so cuts land on the rhythm. Use Ratio > Smart Reframe or Edit > Auto-Focus to keep faces & nails framed, with Safe-Zone guides for Instagram and TikTok.",
-    tip: "Made a mistake? Undo is the arrow at the top, and drafts autosave automatically.",
+    title: "2. Music, text & brand",
+    body: "Sound adds a track (and beat-snap cuts). Text covers titles and captions. Brand places your logo, card, and booking QR.",
+    tip: "Undo is the top-left arrow. Drafts autosave as you go.",
   },
   {
-    title: "3. Brand, Logo & Booking QR Card",
-    body: "In Brand, place your salon logo in any corner, toggle the movable Brand Card, and include a Booking End Card with an auto-generated scannable QR code.",
-  },
-  {
-    title: "4. Platform Export & Caption Helper",
-    body: "Tap Export, choose a one-tap preset (IG Reels, Story, 4:5 Feed, TikTok, or 1:1), generate a local salon caption with hashtags & CTA, then post or download.",
-    tip: "Your work autosaves as a local draft, and you can save named versions under Projects.",
+    title: "3. Share to Instagram",
+    body: "Tap Export, pick IG Reels / Story / Feed / TikTok, generate a caption, then post or download.",
+    tip: "Pin Timeline on phone keeps your clips visible while you use tools. Press & hold a clip, then drag to reorder.",
   },
 ];
 
@@ -198,6 +195,44 @@ export type StudioToolTab =
   | "canvas"
   | "templates"
   | "brand";
+
+type DockGroupId =
+  | "media"
+  | "edit"
+  | "look"
+  | "audio"
+  | "text"
+  | "templates"
+  | "brand"
+  | "more";
+
+type ToolVisualMeta = {
+  id: StudioToolTab;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  activeCls: string;
+  iconPillCls: string;
+  headerBadgeCls: string;
+};
+
+type PrimaryDockItem = {
+  id: DockGroupId;
+  label: string;
+  icon: string;
+  activeCls: string;
+  iconPillCls: string;
+  headerBadgeCls: string;
+  /** Tool opened when this dock item is tapped */
+  defaultTool: StudioToolTab;
+  /** Progressive-disclosure tools nested under this dock item */
+  tools?: DrawableTool[];
+};
+
+type DrawableTool = Exclude<StudioToolTab, "timeline">;
+const LOOK_TOOLS: DrawableTool[] = ["effects", "filters", "adjust"];
+const TEXT_TOOLS: DrawableTool[] = ["text", "captions"];
+const MORE_TOOLS: DrawableTool[] = ["stickers", "overlay", "canvas"];
 
 const VIDEO_EFFECT_LIBRARY: { type: VideoEffectType; name: string; tag: string }[] = [
   { type: "shimmer", name: "Gold Shimmer", tag: "Glamour" },
@@ -265,119 +300,218 @@ const ADJUST_SLIDERS: {
   { key: "sharpen", label: "Clarity", min: 0, max: 100 },
 ];
 
-const DOCK_TOOLS: {
-  id: StudioToolTab;
-  label: string;
-  icon: string;
-  activeCls: string;
-  iconPillCls: string;
-  headerBadgeCls: string;
-}[] = [
-  {
+const TOOL_META: Record<DrawableTool, ToolVisualMeta> = {
+  edit: {
     id: "edit",
     label: "Edit",
+    shortLabel: "Edit",
     icon: "✂",
     activeCls: "bg-gradient-to-br from-[#0284c7] to-[#2563eb] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#e0f2fe] text-[#0369a1]",
     headerBadgeCls: "bg-[#e0f2fe] text-[#0369a1]",
   },
-  {
+  media: {
     id: "media",
-    label: "Media",
+    label: "Add",
+    shortLabel: "Add",
     icon: "＋",
     activeCls: "bg-gradient-to-br from-[#e11d48] to-[#f43f5e] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#ffe4e6] text-[#be123c]",
     headerBadgeCls: "bg-[#ffe4e6] text-[#be123c]",
   },
-  {
+  audio: {
     id: "audio",
-    label: "Audio",
+    label: "Sound",
+    shortLabel: "Sound",
     icon: "♪",
     activeCls: "bg-gradient-to-br from-[#059669] to-[#14b8a6] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#d1fae5] text-[#047857]",
     headerBadgeCls: "bg-[#d1fae5] text-[#047857]",
   },
-  {
+  text: {
     id: "text",
     label: "Text",
+    shortLabel: "Text",
     icon: "T",
     activeCls: "bg-gradient-to-br from-[#7c3aed] to-[#6366f1] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#ede9fe] text-[#6d28d9]",
     headerBadgeCls: "bg-[#ede9fe] text-[#6d28d9]",
   },
-  {
+  captions: {
     id: "captions",
     label: "Captions",
+    shortLabel: "CC",
     icon: "CC",
     activeCls: "bg-gradient-to-br from-[#4f46e5] to-[#3b82f6] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#e0e7ff] text-[#4338ca]",
     headerBadgeCls: "bg-[#e0e7ff] text-[#4338ca]",
   },
-  {
+  stickers: {
     id: "stickers",
     label: "Stickers",
+    shortLabel: "Stickers",
     icon: "✦",
     activeCls: "bg-gradient-to-br from-[#d97706] to-[#f59e0b] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#fef3c7] text-[#b45309]",
     headerBadgeCls: "bg-[#fef3c7] text-[#b45309]",
   },
-  {
+  overlay: {
     id: "overlay",
     label: "Overlay",
+    shortLabel: "Overlay",
     icon: "⧉",
     activeCls: "bg-gradient-to-br from-[#0891b2] to-[#06b6d4] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#cffafe] text-[#0e7490]",
     headerBadgeCls: "bg-[#cffafe] text-[#0e7490]",
   },
-  {
+  effects: {
     id: "effects",
     label: "Effects",
+    shortLabel: "Effects",
     icon: "✧",
     activeCls: "bg-gradient-to-br from-[#c026d3] to-[#9333ea] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#fae8ff] text-[#a21caf]",
     headerBadgeCls: "bg-[#fae8ff] text-[#a21caf]",
   },
-  {
+  filters: {
     id: "filters",
     label: "Filters",
+    shortLabel: "Filters",
     icon: "◐",
     activeCls: "bg-gradient-to-br from-[#ea580c] to-[#f97316] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#ffedd5] text-[#c2410c]",
     headerBadgeCls: "bg-[#ffedd5] text-[#c2410c]",
   },
-  {
+  adjust: {
     id: "adjust",
-    label: "Adjust",
+    label: "Color",
+    shortLabel: "Color",
     icon: "⚙",
     activeCls: "bg-gradient-to-br from-[#0d9488] to-[#0891b2] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#ccfbf1] text-[#0f766e]",
     headerBadgeCls: "bg-[#ccfbf1] text-[#0f766e]",
   },
-  {
+  canvas: {
     id: "canvas",
-    label: "Ratio",
+    label: "Size",
+    shortLabel: "Size",
     icon: "▭",
     activeCls: "bg-gradient-to-br from-[#3b82f6] to-[#6366f1] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#dbeafe] text-[#1d4ed8]",
     headerBadgeCls: "bg-[#dbeafe] text-[#1d4ed8]",
   },
-  {
+  templates: {
     id: "templates",
     label: "Templates",
+    shortLabel: "Templates",
     icon: "❖",
     activeCls: "bg-gradient-to-br from-[#8b5cf6] to-[#ec4899] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#f3e8ff] text-[#7e22ce]",
     headerBadgeCls: "bg-[#f3e8ff] text-[#7e22ce]",
   },
-  {
+  brand: {
     id: "brand",
     label: "Brand",
+    shortLabel: "Brand",
     icon: "♛",
     activeCls: "bg-gradient-to-br from-[#ca8a04] to-[#eab308] text-[#ffffff] shadow-sm",
     iconPillCls: "bg-[#fef9c3] text-[#a16207]",
     headerBadgeCls: "bg-[#fef9c3] text-[#a16207]",
   },
+};
+
+/** Primary dock: fewer competing controls; nested tools open via one-tap groups. */
+const PRIMARY_DOCK: PrimaryDockItem[] = [
+  {
+    id: "media",
+    label: "Add",
+    icon: "＋",
+    defaultTool: "media",
+    activeCls: TOOL_META.media.activeCls,
+    iconPillCls: TOOL_META.media.iconPillCls,
+    headerBadgeCls: TOOL_META.media.headerBadgeCls,
+  },
+  {
+    id: "edit",
+    label: "Edit",
+    icon: "✂",
+    defaultTool: "edit",
+    activeCls: TOOL_META.edit.activeCls,
+    iconPillCls: TOOL_META.edit.iconPillCls,
+    headerBadgeCls: TOOL_META.edit.headerBadgeCls,
+  },
+  {
+    id: "look",
+    label: "Look",
+    icon: "✧",
+    defaultTool: "effects",
+    tools: LOOK_TOOLS,
+    activeCls: TOOL_META.effects.activeCls,
+    iconPillCls: TOOL_META.effects.iconPillCls,
+    headerBadgeCls: TOOL_META.effects.headerBadgeCls,
+  },
+  {
+    id: "audio",
+    label: "Sound",
+    icon: "♪",
+    defaultTool: "audio",
+    activeCls: TOOL_META.audio.activeCls,
+    iconPillCls: TOOL_META.audio.iconPillCls,
+    headerBadgeCls: TOOL_META.audio.headerBadgeCls,
+  },
+  {
+    id: "text",
+    label: "Text",
+    icon: "T",
+    defaultTool: "text",
+    tools: TEXT_TOOLS,
+    activeCls: TOOL_META.text.activeCls,
+    iconPillCls: TOOL_META.text.iconPillCls,
+    headerBadgeCls: TOOL_META.text.headerBadgeCls,
+  },
+  {
+    id: "templates",
+    label: "Templates",
+    icon: "❖",
+    defaultTool: "templates",
+    activeCls: TOOL_META.templates.activeCls,
+    iconPillCls: TOOL_META.templates.iconPillCls,
+    headerBadgeCls: TOOL_META.templates.headerBadgeCls,
+  },
+  {
+    id: "brand",
+    label: "Brand",
+    icon: "♛",
+    defaultTool: "brand",
+    activeCls: TOOL_META.brand.activeCls,
+    iconPillCls: TOOL_META.brand.iconPillCls,
+    headerBadgeCls: TOOL_META.brand.headerBadgeCls,
+  },
+  {
+    id: "more",
+    label: "More",
+    icon: "···",
+    defaultTool: "stickers",
+    tools: MORE_TOOLS,
+    activeCls: "bg-gradient-to-br from-[#64748b] to-[#475569] text-[#ffffff] shadow-sm",
+    iconPillCls: "bg-[#e2e8f0] text-[#475569]",
+    headerBadgeCls: "bg-[#e2e8f0] text-[#475569]",
+  },
 ];
+
+function findDockItemForTool(tool: StudioToolTab): PrimaryDockItem | undefined {
+  if (tool === "timeline") return undefined;
+  return PRIMARY_DOCK.find((item) =>
+    item.tools ? item.tools.includes(tool) : item.defaultTool === tool
+  );
+}
+
+function dockGroupForTool(tool: StudioToolTab): DrawableTool[] | null {
+  if ((LOOK_TOOLS as StudioToolTab[]).includes(tool)) return LOOK_TOOLS;
+  if ((TEXT_TOOLS as StudioToolTab[]).includes(tool)) return TEXT_TOOLS;
+  if ((MORE_TOOLS as StudioToolTab[]).includes(tool)) return MORE_TOOLS;
+  return null;
+}
 
 const SFX_CATEGORY_BADGE: Record<string, string> = {
   Transition: "bg-[#e0f2fe] text-[#0369a1]",
@@ -474,7 +608,8 @@ export function CapCutStudio({
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [loopSelection, setLoopSelection] = useState(false);
+  /** Selection play loops the chosen section until the user pauses (default on). */
+  const [loopSelection, setLoopSelection] = useState(true);
   const [playFullOverride, setPlayFullOverride] = useState(false);
   const [selection, setSelection] = useState<SelectionTarget>({ kind: "none" });
   const autoPreviewTimerRef = useRef<number | null>(null);
@@ -488,6 +623,8 @@ export function CapCutStudio({
   const [hoveredEffectType, setHoveredEffectType] = useState<VideoEffectType | null>(null);
   const [mobilePreviewRatio, setMobilePreviewRatio] = useState(DEFAULT_MOBILE_PREVIEW_RATIO);
   const [pinTimeline, setPinTimeline] = useState(false);
+  /** When pinch/pan zooms the preview past its frame, let edges paint over the editor below. */
+  const [previewOverflowing, setPreviewOverflowing] = useState(false);
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const [savedBrandKit, setSavedBrandKit] = useState<{
     branding: StudioBranding;
@@ -1364,6 +1501,15 @@ export function CapCutStudio({
       next.splice(target, 0, item);
       return { ...prev, clips: next, updatedAt: Date.now() };
     });
+  };
+
+  const handleReorderClip = (clipId: string, toIndex: number) => {
+    updateProject((prev) => {
+      const nextClips = reorderClipsById(prev.clips, clipId, toIndex);
+      if (!nextClips) return prev;
+      return { ...prev, clips: nextClips, updatedAt: Date.now() };
+    });
+    showToast("ok", "Clip moved on the timeline.");
   };
 
   const handleDeleteClip = (clipId: string) => {
@@ -2317,6 +2463,103 @@ export function CapCutStudio({
     setMobileSheet((prev) => (prev === tool ? "timeline" : tool));
   };
 
+  const openDockItem = (item: PrimaryDockItem) => {
+    const current = isDesktop ? desktopTool : mobileSheet;
+    if (item.tools && item.tools.length > 0) {
+      const groupTools = item.tools as StudioToolTab[];
+      if (!isDesktop && groupTools.includes(current)) {
+        setMobileSheet("timeline");
+        return;
+      }
+      const next = groupTools.includes(current) ? current : item.defaultTool;
+      setDesktopTool(next);
+      if (!isDesktop) setMobileSheet(next);
+      return;
+    }
+    openTool(item.defaultTool);
+  };
+
+  const isDockItemActive = (item: PrimaryDockItem, current: StudioToolTab) =>
+    item.tools
+      ? (item.tools as StudioToolTab[]).includes(current)
+      : current === item.defaultTool;
+
+  const dockBadgeCount = (item: PrimaryDockItem) => {
+    if (item.id === "look") return activeFiltersCount + activeEffectsCount;
+    if (item.defaultTool === "filters") return activeFiltersCount;
+    if (item.defaultTool === "effects") return activeEffectsCount;
+    return 0;
+  };
+
+  const renderDrawerChrome = (activeTool: StudioToolTab, opts?: { onClose?: () => void }) => {
+    const meta = activeTool === "timeline" ? null : TOOL_META[activeTool];
+    const group = dockGroupForTool(activeTool);
+    const dockItem = findDockItemForTool(activeTool);
+    return (
+      <div className="shrink-0 border-b border-[#e8ecf6] bg-[#fafbfe]">
+        <div className="flex items-center justify-between px-3 py-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#16233b]">
+            <span
+              className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] ${
+                meta?.headerBadgeCls ?? dockItem?.headerBadgeCls ?? "bg-[#ede9fe] text-[#6d28d9]"
+              }`}
+            >
+              {meta?.icon ?? dockItem?.icon ?? "✦"}
+            </span>
+            {dockItem?.label ?? meta?.label ?? "Tools"}
+          </span>
+          {opts?.onClose ? (
+            <button
+              type="button"
+              onClick={opts.onClose}
+              aria-label="Close tools"
+              title="Close"
+              className="inline-flex h-7 min-w-[28px] items-center justify-center rounded-lg border border-[#d8e2f0] bg-[#ffffff] px-1.5 text-[11px] font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
+            >
+              ✕
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowLibraryModal(true)}
+              className="rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10px] font-semibold text-[#b45309] hover:bg-[#fde68a] transition"
+            >
+              Library
+            </button>
+          )}
+        </div>
+        {group && (
+          <div
+            role="tablist"
+            aria-label="Tool options"
+            className="flex gap-1 px-2 pb-2"
+          >
+            {group.map((toolId) => {
+              const toolMeta = TOOL_META[toolId];
+              const selected = activeTool === toolId;
+              return (
+                <button
+                  key={toolId}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => openTool(toolId)}
+                  className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold touch-manipulation transition ${
+                    selected
+                      ? "bg-[#16233b] text-[#ffffff] shadow-sm"
+                      : "bg-[#ffffff] text-[#475569] border border-[#d8e2f0] hover:bg-[#f8fafc]"
+                  }`}
+                >
+                  {toolMeta.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   /**
    * Timeline / strip selection: update selection only — never mutate clip/project edits.
    * Immediately seek the playhead into the selected section so the preview shows its frame.
@@ -2670,11 +2913,11 @@ export function CapCutStudio({
                 pendingSlotIdRef.current = null;
                 mediaInputRef.current?.click();
               }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#fb7185] bg-gradient-to-r from-[#fff1f2] via-[#fdf2f8] to-[#f5f3ff] py-3 font-semibold text-[#be123c] hover:from-[#ffe4e6] hover:to-[#ede9fe] transition shadow-2xs"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#e11d48] to-[#f43f5e] py-3.5 text-sm font-bold text-[#ffffff] shadow-[0_6px_16px_rgba(225,29,72,0.28)] hover:opacity-95 transition"
             >
               {emptySlotCount > 0
-                ? `+ Add Media to ${emptySlotCount} Empty Slot${emptySlotCount === 1 ? "" : "s"}`
-                : "+ Import Photos & Videos"}
+                ? `+ Fill ${emptySlotCount} empty slot${emptySlotCount === 1 ? "" : "s"}`
+                : "+ Add photos & videos"}
             </button>
 
             <div className="grid grid-cols-2 gap-1.5">
@@ -2683,14 +2926,14 @@ export function CapCutStudio({
                 onClick={handleSplitAtPlayhead}
                 className="rounded-lg border border-[#bae6fd] bg-[#f0f9ff] py-2 text-[11px] font-semibold text-[#0369a1] hover:bg-[#e0f2fe] transition"
               >
-                ✂ Split at Playhead
+                ✂ Split here
               </button>
               <button
                 type="button"
                 onClick={() => void handleFreezeFrame()}
                 className="rounded-lg border border-[#a5f3fc] bg-[#ecfeff] py-2 text-[11px] font-semibold text-[#0e7490] hover:bg-[#cffafe] transition"
               >
-                ❄ Freeze Frame
+                ❄ Freeze shot
               </button>
             </div>
 
@@ -2700,26 +2943,36 @@ export function CapCutStudio({
                 setDesktopTool("templates");
                 setMobileSheet("templates");
               }}
-              className="flex w-full items-center justify-between rounded-xl border border-[#ddd6fe] bg-gradient-to-r from-[#f5f3ff] via-[#fdf2f8] to-[#fffbeb] px-3 py-2 text-left transition hover:border-[#a78bfa]"
+              className="flex w-full items-center justify-between rounded-xl border border-[#ddd6fe] bg-gradient-to-r from-[#f5f3ff] via-[#fdf2f8] to-[#fffbeb] px-3 py-2.5 text-left transition hover:border-[#a78bfa]"
             >
               <div>
-                <div className="text-[11px] font-bold text-[#6d28d9]">✦ One-Tap Auto-Edit</div>
+                <div className="text-[11px] font-bold text-[#6d28d9]">✦ Quick Auto-Edit</div>
                 <div className="text-[10px] text-[#526580]">
-                  Pick a vibe &amp; build an editable montage automatically
+                  Pick a vibe — we build the Reel for you
                 </div>
               </div>
-              <span className="rounded-full bg-[#7c3aed] px-2 py-0.5 text-[10px] font-semibold text-[#ffffff]">
-                Open →
+              <span className="rounded-full bg-[#7c3aed] px-2.5 py-1 text-[10px] font-semibold text-[#ffffff]">
+                Open
               </span>
             </button>
 
             {project.clips.length === 0 ? (
-              <div className="rounded-xl border border-[#e9d5ff] bg-gradient-to-br from-[#faf5ff] via-[#ffffff] to-[#fff1f2] p-3.5 text-center space-y-1">
-                <p className="font-bold text-[#7e22ce]">Ready to create</p>
+              <div className="rounded-2xl border border-[#e9d5ff] bg-gradient-to-br from-[#faf5ff] via-[#ffffff] to-[#fff1f2] p-4 text-center space-y-2">
+                <p className="text-sm font-bold text-[#7e22ce]">Make a Reel in minutes</p>
                 <p className="text-[11px] text-[#526580] leading-relaxed">
-                  Add photos or videos from your camera roll, or open Templates for a pre-timed
-                  slot timeline. Everything edits &amp; exports privately on your device.
+                  Start with photos from your camera roll, or browse a ready-made salon template.
+                  Your edits stay on this device.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDesktopTool("templates");
+                    setMobileSheet("templates");
+                  }}
+                  className="w-full rounded-xl border border-[#c4b5fd] bg-[#ffffff] py-2.5 text-[12px] font-bold text-[#6d28d9] hover:bg-[#f5f3ff] transition"
+                >
+                  Browse templates
+                </button>
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -4553,7 +4806,7 @@ export function CapCutStudio({
         className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto border-t border-[#e2e7f4] bg-[#fafbfe] px-2 py-0.5 text-[10px]"
       >
         <span className="shrink-0 font-bold uppercase tracking-wider text-[#64748b]">
-          Active:
+          On
         </span>
         {activeEffectsIndicatorItems.map((item) => (
           <span
@@ -4603,16 +4856,20 @@ export function CapCutStudio({
       data-play-scope="selection"
       className="inline-flex h-8 sm:h-6 shrink-0 items-center gap-0.5 rounded-full border border-[#c7d2fe] bg-[#eef2ff] pl-1.5 pr-0.5 text-[10px] font-semibold text-[#3730a3]"
     >
-      <span className="truncate max-w-[92px] sm:max-w-[118px]" title={`Scoped to ${playbackRange.label}`}>
-        {isPlaying ? "▶" : "Sel"} {playbackRange.startSec.toFixed(1)}–{playbackRange.endSec.toFixed(1)}s
+      <span className="truncate max-w-[92px] sm:max-w-[118px]" title={`Playing ${playbackRange.label}`}>
+        {isPlaying ? "▶" : "Clip"} {playbackRange.startSec.toFixed(1)}–{playbackRange.endSec.toFixed(1)}s
       </span>
       <button
         type="button"
         data-loop-selection-btn="true"
         aria-pressed={loopSelection}
         onClick={() => setLoopSelection((v) => !v)}
-        title={loopSelection ? "Loop selection ON (tap to stop at end)" : "Loop selected section"}
-        aria-label={loopSelection ? "Disable selection loop" : "Loop selected section"}
+        title={
+          loopSelection
+            ? "Looping this section until you pause (tap to play once)"
+            : "Play this section once (tap to loop until pause)"
+        }
+        aria-label={loopSelection ? "Turn off section loop" : "Loop section until pause"}
         className={`inline-flex h-7 w-7 sm:h-5 sm:w-5 items-center justify-center rounded-full text-[11px] sm:text-[10px] font-bold touch-manipulation transition ${
           loopSelection
             ? "bg-[#4f46e5] text-[#ffffff]"
@@ -4739,7 +4996,7 @@ export function CapCutStudio({
           }`}
         >
           <span>⇄</span>
-          <span>{selectedRealClip.reversed ? "Rev ✓" : "Rev"}</span>
+          <span>{selectedRealClip.reversed ? "Reverse ✓" : "Reverse"}</span>
         </button>
       )}
       {selectedRealClip.kind === "video" && (
@@ -4812,7 +5069,7 @@ export function CapCutStudio({
         className="inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#cbd5e1] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#334155] hover:bg-[#f1f5f9] touch-manipulation"
       >
         <span>⧉</span>
-        <span>Dup</span>
+        <span>Copy</span>
       </button>
       <button
         type="button"
@@ -5117,50 +5374,51 @@ export function CapCutStudio({
 
       {/* ── DESKTOP CAPCUT WORKSPACE (lg+) ──────────────────────────────────── */}
       {isDesktop ? (
-        <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-          <div className="grid flex-1 min-h-0 grid-cols-[72px_315px_minmax(0,1fr)_305px] overflow-hidden">
-            {/* Left Icon Rail */}
+        <div
+          className={`flex flex-1 min-h-0 flex-col ${
+            previewOverflowing ? "overflow-visible" : "overflow-hidden"
+          }`}
+        >
+          <div
+            className={`grid flex-1 min-h-0 grid-cols-[72px_315px_minmax(0,1fr)_305px] ${
+              previewOverflowing ? "overflow-visible" : "overflow-hidden"
+            }`}
+          >
+            {/* Left Icon Rail — primary groups only */}
             <aside className="flex flex-col items-center gap-1 overflow-y-auto border-r border-[#e2e7f4] bg-[#f7f8fc] py-2 px-1.5">
-              {DOCK_TOOLS.filter((t) => t.id !== "edit").map((tool) => {
-                const active = desktopTool === tool.id;
-                const badgeCount =
-                  tool.id === "filters"
-                    ? activeFiltersCount
-                    : tool.id === "effects"
-                      ? activeEffectsCount
-                      : 0;
+              {PRIMARY_DOCK.filter((item) => item.id !== "edit").map((item) => {
+                const active = isDockItemActive(item, desktopTool);
+                const badgeCount = dockBadgeCount(item);
                 return (
                   <button
-                    key={tool.id}
+                    key={item.id}
                     type="button"
-                    title={tool.label}
-                    aria-label={tool.label}
+                    title={item.label}
+                    aria-label={item.label}
                     aria-pressed={active}
-                    onClick={() => setDesktopTool(tool.id)}
+                    onClick={() => openDockItem(item)}
                     className={`relative flex w-full flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 transition ${
                       active
-                        ? tool.activeCls
+                        ? item.activeCls
                         : "text-[#495e7d] hover:bg-[#ffffff] hover:shadow-2xs"
                     }`}
                   >
                     {badgeCount > 0 && (
                       <span
-                        data-dock-badge={tool.id}
-                        className={`absolute right-1.5 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-[#ffffff] shadow-2xs ${
-                          tool.id === "filters" ? "bg-[#ea580c]" : "bg-[#c026d3]"
-                        }`}
+                        data-dock-badge={item.id}
+                        className="absolute right-1.5 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#c026d3] px-1 text-[9px] font-bold text-[#ffffff] shadow-2xs"
                       >
                         {badgeCount}
                       </span>
                     )}
                     <span
                       className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs leading-none transition ${
-                        active ? "bg-[#ffffff]/20 text-[#ffffff]" : tool.iconPillCls
+                        active ? "bg-[#ffffff]/20 text-[#ffffff]" : item.iconPillCls
                       }`}
                     >
-                      {tool.icon}
+                      {item.icon}
                     </span>
-                    <span className="text-[10px] font-semibold leading-tight">{tool.label}</span>
+                    <span className="text-[10px] font-semibold leading-tight">{item.label}</span>
                   </button>
                 );
               })}
@@ -5168,36 +5426,21 @@ export function CapCutStudio({
 
             {/* Left Active Tool Drawer */}
             <section className="flex min-h-0 flex-col border-r border-[#e2e7f4] bg-[#ffffff]">
-              {(() => {
-                const activeMeta = DOCK_TOOLS.find((t) => t.id === desktopTool);
-                return (
-                  <div className="flex items-center justify-between border-b border-[#e8ecf6] bg-[#fafbfe] px-3 py-2 shrink-0">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#16233b]">
-                      <span
-                        className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] ${
-                          activeMeta?.headerBadgeCls ?? "bg-[#ede9fe] text-[#6d28d9]"
-                        }`}
-                      >
-                        {activeMeta?.icon ?? "✦"}
-                      </span>
-                      {activeMeta?.label ?? "Media"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowLibraryModal(true)}
-                      className="rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10px] font-semibold text-[#b45309] hover:bg-[#fde68a] transition"
-                    >
-                      Library
-                    </button>
-                  </div>
-                );
-              })()}
+              {renderDrawerChrome(desktopTool)}
               <div className="flex-1 overflow-y-auto">{renderToolDrawer(desktopTool)}</div>
             </section>
 
             {/* Center Always-Visible Preview Stage + Transport */}
-            <section className="flex min-h-0 flex-col bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.22),transparent_48%),radial-gradient(circle_at_85%_20%,rgba(244,114,182,0.18),transparent_48%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.18),transparent_52%)]">
-              <div className="flex-1 min-h-0">
+            <section
+              className={`relative flex min-h-0 flex-col bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.22),transparent_48%),radial-gradient(circle_at_85%_20%,rgba(244,114,182,0.18),transparent_48%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.18),transparent_52%)] ${
+                previewOverflowing ? "z-30 overflow-visible" : ""
+              }`}
+            >
+              <div
+                className={`flex-1 min-h-0 ${
+                  previewOverflowing ? "relative z-40 overflow-visible" : ""
+                }`}
+              >
                 <StudioCanvas
                   ref={canvasHandleRef}
                   project={project}
@@ -5218,6 +5461,7 @@ export function CapCutStudio({
                   onCancelFocalPick={() => setPickingFocalClipId(null)}
                   onFillSlotClick={handleFillSlotClick}
                   onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
+                  onViewOverflowChange={setPreviewOverflowing}
                 />
               </div>
 
@@ -5368,6 +5612,7 @@ export function CapCutStudio({
               onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
               onFillNextEmptySlot={handleFillNextEmptySlot}
               onQuickBeatSnap={() => handleSnapToBeats()}
+              onReorderClip={handleReorderClip}
             />
           </div>
         </div>
@@ -5376,11 +5621,17 @@ export function CapCutStudio({
         <div
           ref={mobileWorkspaceRef}
           data-pinned-layout={pinTimeline ? "true" : "false"}
-          className="flex flex-1 min-h-0 flex-col overflow-hidden"
+          className={`flex flex-1 min-h-0 flex-col ${
+            previewOverflowing ? "overflow-visible" : "overflow-hidden"
+          }`}
         >
           <div
             data-mobile-preview-pane="true"
-            className={`shrink-0 overflow-hidden bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.25),transparent_50%),radial-gradient(circle_at_85%_22%,rgba(244,114,182,0.20),transparent_50%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.20),transparent_55%)] ${
+            className={`shrink-0 bg-[#f3f5fc] bg-[radial-gradient(circle_at_15%_18%,rgba(167,139,250,0.25),transparent_50%),radial-gradient(circle_at_85%_22%,rgba(244,114,182,0.20),transparent_50%),radial-gradient(circle_at_50%_92%,rgba(56,189,248,0.20),transparent_55%)] ${
+              previewOverflowing
+                ? "relative z-40 overflow-visible"
+                : "overflow-hidden"
+            } ${
               pinTimeline && mobileSheet !== "timeline"
                 ? "max-h-[172px] [@media(min-height:740px)]:max-h-none"
                 : ""
@@ -5413,6 +5664,7 @@ export function CapCutStudio({
               onCancelFocalPick={() => setPickingFocalClipId(null)}
               onFillSlotClick={handleFillSlotClick}
               onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
+              onViewOverflowChange={setPreviewOverflowing}
             />
           </div>
 
@@ -5563,25 +5815,6 @@ export function CapCutStudio({
               >
                 {isMuted ? "🔇" : "🔊"}
               </button>
-              <button
-                type="button"
-                onClick={() => setShowLibraryModal(true)}
-                title="Saved projects library"
-                aria-label="Saved projects library"
-                className="inline-flex h-[36px] min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-2 text-[11px] font-semibold text-[#b45309] touch-manipulation"
-              >
-                <span>📁</span>
-                <span className="hidden min-[430px]:inline">Lib</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFullscreenPreview(true)}
-                className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-lg border border-[#ddd6fe] bg-[#f5f3ff] text-xs text-[#6d28d9] touch-manipulation"
-                title="Fullscreen preview"
-                aria-label="Fullscreen preview"
-              >
-                ⛶
-              </button>
             </div>
           </div>
 
@@ -5608,6 +5841,7 @@ export function CapCutStudio({
                 onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
                 onFillNextEmptySlot={handleFillNextEmptySlot}
                 onQuickBeatSnap={() => handleSnapToBeats()}
+                onReorderClip={handleReorderClip}
               />
             );
 
@@ -5625,8 +5859,6 @@ export function CapCutStudio({
               );
             }
 
-            const activeMeta = DOCK_TOOLS.find((t) => t.id === mobileSheet);
-
             if (pinTimeline) {
               return (
                 <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]">
@@ -5642,27 +5874,9 @@ export function CapCutStudio({
                     data-pinned-drawer="true"
                     className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]"
                   >
-                    <div className="flex h-7 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#f8f9fd] px-2">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#16233b]">
-                        <span
-                          className={`inline-flex h-4 w-4 items-center justify-center rounded text-[9px] ${
-                            activeMeta?.headerBadgeCls ?? "bg-[#ede9fe] text-[#6d28d9]"
-                          }`}
-                        >
-                          {activeMeta?.icon ?? "✦"}
-                        </span>
-                        {activeMeta?.label ?? "Tool"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setMobileSheet("timeline")}
-                        aria-label="Close tool drawer"
-                        title="Close tool drawer"
-                        className="inline-flex h-6 min-w-[28px] items-center justify-center rounded border border-[#d8e2f0] bg-[#ffffff] px-1.5 text-[10px] font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
-                      >
-                        ✕
-                      </button>
-                    </div>
+                    {renderDrawerChrome(mobileSheet, {
+                      onClose: () => setMobileSheet("timeline"),
+                    })}
                     <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#ffffff]">
                       {renderToolDrawer(mobileSheet)}
                     </div>
@@ -5674,37 +5888,9 @@ export function CapCutStudio({
             return (
               <div className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]">
                 <div className="flex h-full flex-col">
-                  <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#e2e7f4] bg-[#f8f9fd] px-2">
-                    <button
-                      type="button"
-                      onClick={() => setMobileSheet("timeline")}
-                      title="Back to timeline"
-                      aria-label="Back to timeline"
-                      className="inline-flex h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-[#4f46e5] hover:bg-[#eef2ff] touch-manipulation"
-                    >
-                      <span>←</span>
-                      <span>Timeline</span>
-                    </button>
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#16233b]">
-                      <span
-                        className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] ${
-                          activeMeta?.headerBadgeCls ?? "bg-[#ede9fe] text-[#6d28d9]"
-                        }`}
-                      >
-                        {activeMeta?.icon ?? "✦"}
-                      </span>
-                      {activeMeta?.label ?? "Tool"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setMobileSheet("timeline")}
-                      aria-label="Close panel"
-                      title="Close panel"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#d6def0] bg-[#ffffff] text-xs font-bold text-[#475569] hover:bg-[#f1f5f9] touch-manipulation"
-                    >
-                      ✕
-                    </button>
-                  </div>
+                  {renderDrawerChrome(mobileSheet, {
+                    onClose: () => setMobileSheet("timeline"),
+                  })}
                   <div className="flex-1 overflow-y-auto bg-[#ffffff]">
                     {renderToolDrawer(mobileSheet)}
                   </div>
@@ -5713,52 +5899,45 @@ export function CapCutStudio({
             );
           })()}
 
-          {/* Compact Bottom CapCut Icon Dock */}
+          {/* Compact Bottom Dock — primary groups only */}
           <nav
             aria-label="Studio tools"
-            className="flex shrink-0 flex-nowrap items-center gap-0.5 overflow-x-auto border-t border-[#e2e7f4] bg-[#f8f9fd] px-1 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+            className="flex shrink-0 flex-nowrap items-center justify-around gap-0.5 border-t border-[#e2e7f4] bg-[#f8f9fd] px-1 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
           >
-            {DOCK_TOOLS.map((tool) => {
-              const active = mobileSheet === tool.id;
-              const badgeCount =
-                tool.id === "filters"
-                  ? activeFiltersCount
-                  : tool.id === "effects"
-                    ? activeEffectsCount
-                    : 0;
+            {PRIMARY_DOCK.map((item) => {
+              const active = isDockItemActive(item, mobileSheet);
+              const badgeCount = dockBadgeCount(item);
               return (
                 <button
-                  key={tool.id}
+                  key={item.id}
                   type="button"
-                  title={tool.label}
-                  aria-label={tool.label}
+                  title={item.label}
+                  aria-label={item.label}
                   aria-pressed={active}
-                  onClick={() => openTool(tool.id)}
-                  className={`relative flex min-w-[48px] min-h-[40px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 touch-manipulation transition ${
+                  onClick={() => openDockItem(item)}
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 touch-manipulation transition ${
                     active
-                      ? `${tool.activeCls} font-semibold shadow-2xs`
+                      ? `${item.activeCls} font-semibold shadow-2xs`
                       : "text-[#425878] hover:bg-[#ffffff]"
                   }`}
                 >
                   {badgeCount > 0 && (
                     <span
-                      data-dock-badge={tool.id}
-                      className={`absolute right-1 top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 text-[8px] font-bold text-[#ffffff] shadow-2xs ${
-                        tool.id === "filters" ? "bg-[#ea580c]" : "bg-[#c026d3]"
-                      }`}
+                      data-dock-badge={item.id}
+                      className="absolute right-1 top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-[#c026d3] px-1 text-[8px] font-bold text-[#ffffff] shadow-2xs"
                     >
                       {badgeCount}
                     </span>
                   )}
                   <span
-                    className={`flex h-5 w-5 items-center justify-center rounded-md text-[11px] leading-none ${
-                      active ? "bg-[#ffffff]/20 text-[#ffffff]" : tool.iconPillCls
+                    className={`flex h-6 w-6 items-center justify-center rounded-lg text-[12px] leading-none ${
+                      active ? "bg-[#ffffff]/20 text-[#ffffff]" : item.iconPillCls
                     }`}
                   >
-                    {tool.icon}
+                    {item.icon}
                   </span>
-                  <span className="text-[9.5px] font-medium leading-none whitespace-nowrap">
-                    {tool.label}
+                  <span className="text-[9px] font-semibold leading-none whitespace-nowrap">
+                    {item.label}
                   </span>
                 </button>
               );
@@ -5805,7 +5984,7 @@ export function CapCutStudio({
           <div className="flex max-h-[90dvh] w-full max-w-md flex-col rounded-2xl border border-[#d8e2f0] bg-[#ffffff] p-4 sm:p-5 text-xs text-[#16233b] shadow-2xl">
             <div className="flex shrink-0 items-center justify-between border-b border-[#e2eaf5] pb-3">
               <h2 className="font-serif text-lg font-semibold text-[#1e3a5f]">
-                Export Video (MP4)
+                Share your Reel
               </h2>
               <button
                 type="button"

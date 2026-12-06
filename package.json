@@ -21,7 +21,7 @@
     "test:db-url": "tsx src/lib/databaseUrl.test.ts",
     "test:settings": "tsx src/lib/publicSettings.test.ts",
     "test:outage-alert": "tsx src/lib/outageAlert.test.ts",
-    "test:studio": "tsx src/lib/studio/templates.test.ts",
+    "test:studio": "tsx src/lib/studio/templates.test.ts && tsx src/lib/studio/timelineReorder.test.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "prisma db seed",
