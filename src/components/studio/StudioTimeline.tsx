@@ -399,14 +399,27 @@ export function StudioTimeline({
                       }
 
                       if (seg.kind === "outro") {
+                        const isSel = selection.kind === "outro";
                         return (
-                          <div
+                          <button
                             key={`outro-${segIdx}`}
-                            className="absolute top-1.5 bottom-1.5 flex items-center justify-center rounded-lg border border-[#e3c894] bg-[#fdf5e4] px-1.5 text-[10px] font-semibold text-[#855a18] overflow-hidden"
+                            type="button"
+                            data-outro-segment="true"
+                            aria-pressed={isSel}
+                            onClick={() => {
+                              onSelect({ kind: "outro" });
+                              onSeek(seg.startSec + Math.min(0.35, seg.durationSec * 0.2));
+                            }}
+                            className={`absolute top-1.5 bottom-1.5 flex items-center justify-center rounded-lg border px-1.5 text-[10px] font-semibold overflow-hidden transition ${
+                              isSel
+                                ? "border-[#b45309] bg-[#fde68a] text-[#78350f] ring-2 ring-[#b45309]/40"
+                                : "border-[#e3c894] bg-[#fdf5e4] text-[#855a18] hover:border-[#b45309]"
+                            }`}
                             style={{ left, width: Math.max(24, width - 2) }}
+                            title={`Outro · ${seg.durationSec.toFixed(1)}s — tap to select`}
                           >
                             <span className="truncate">Outro</span>
-                          </div>
+                          </button>
                         );
                       }
 
@@ -521,7 +534,11 @@ export function StudioTimeline({
                             return (
                             <button
                               type="button"
-                              onClick={() => onSelect({ kind: "clip", id: clip.id })}
+                              onClick={() => {
+                                // Selection must never mutate clip edits — only select + seek preview.
+                                onSelect({ kind: "clip", id: clip.id });
+                                onSeek(seg.startSec + Math.min(0.12, seg.durationSec * 0.08));
+                              }}
                               title={
                                 badgeSummaryParts.length > 0
                                   ? `${clip.name} · ${badgeSummaryParts.join(" · ")}`

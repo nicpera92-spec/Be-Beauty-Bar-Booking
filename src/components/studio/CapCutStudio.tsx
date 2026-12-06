@@ -577,12 +577,21 @@ export function CapCutStudio({
 
   // Reset full-project override whenever the user selects a different timeline item
   const selectionKey =
-    selection.kind === "none" || selection.kind === "brandCard"
+    selection.kind === "none" ||
+    selection.kind === "brandCard" ||
+    selection.kind === "outro"
       ? selection.kind
       : `${selection.kind}:${selection.id}`;
   useEffect(() => {
     setPlayFullOverride(false);
   }, [selectionKey]);
+
+  // If outro is removed while selected, drop the dangling selection (never wipe other edits).
+  useEffect(() => {
+    if (selection.kind === "outro" && !project.branding.showOutroCard) {
+      setSelection({ kind: "none" });
+    }
+  }, [selection.kind, project.branding.showOutroCard]);
 
   useEffect(() => {
     return () => {
@@ -654,11 +663,38 @@ export function CapCutStudio({
             : currentTime;
       autoPreviewTimerRef.current = window.setTimeout(() => {
         autoPreviewTimerRef.current = null;
-        setCurrentTime(targetStart);
+        setCurrentTime(Number(Math.max(0, targetStart).toFixed(3)));
         setIsPlaying(true);
       }, 75);
     },
     [currentTime, playbackRange, project.clips, timeline.totalDurationSec]
+  );
+
+  /** Seek/play a short window around a clip cut so a transition is visible in preview. */
+  const triggerTransitionAutoPreview = useCallback(
+    (clipId: string, transitionDurationSec?: number) => {
+      const idx = project.clips.findIndex((c) => c.id === clipId);
+      const seg =
+        idx >= 0
+          ? timeline.segments.find((s) => s.kind === "clip" && s.clipIndex === idx)
+          : undefined;
+      if (!seg) {
+        triggerEditAutoPreview();
+        return;
+      }
+      const clip = project.clips[idx];
+      const transDur = Math.max(
+        0.25,
+        transitionDurationSec ?? clip?.transitionDurationSec ?? 0.55
+      );
+      const startSec = Math.max(0, seg.startSec - Math.min(0.55, transDur * 0.65));
+      const endSec = Math.min(
+        timeline.totalDurationSec,
+        seg.startSec + Math.max(0.85, Math.min(1.6, transDur * 1.6))
+      );
+      triggerEditAutoPreview({ startSec, endSec });
+    },
+    [project.clips, timeline.segments, timeline.totalDurationSec, triggerEditAutoPreview]
   );
   const firstImageUrl = useMemo(
     () => project.clips.find((c) => c.kind === "image")?.objectUrl,
@@ -1229,24 +1265,77 @@ export function CapCutStudio({
         clips: prev.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
         updatedAt: Date.now(),
       }));
-      if (
+
+      // Instant-apply preview for transitions + visual/timing edits (same behaviour as filters/effects).
+      const isTransitionEdit =
+        patch.transitionIn !== undefined || patch.transitionDurationSec !== undefined;
+      const isVisualOrTimingEdit =
         patch.colorGrade !== undefined ||
+        patch.filterIntensity !== undefined ||
+        patch.adjustments !== undefined ||
         patch.reversed !== undefined ||
         patch.speed !== undefined ||
+        patch.speedCurve !== undefined ||
         patch.motion !== undefined ||
-        patch.transitionIn !== undefined
-      ) {
+        patch.scale !== undefined ||
+        patch.posX !== undefined ||
+        patch.posY !== undefined ||
+        patch.rotation !== undefined ||
+        patch.opacity !== undefined ||
+        patch.flipH !== undefined ||
+        patch.flipV !== undefined ||
+        patch.fitMode !== undefined ||
+        patch.animIn !== undefined ||
+        patch.animOut !== undefined ||
+        patch.animDurationSec !== undefined ||
+        patch.keyframes !== undefined ||
+        patch.volume !== undefined ||
+        patch.muted !== undefined ||
+        patch.trimStart !== undefined ||
+        patch.durationSec !== undefined;
+
+      if (isTransitionEdit) {
+        triggerTransitionAutoPreview(clipId, patch.transitionDurationSec);
+        return;
+      }
+      if (isVisualOrTimingEdit) {
         const idx = project.clips.findIndex((c) => c.id === clipId);
         const seg =
           idx >= 0
             ? timeline.segments.find((s) => s.kind === "clip" && s.clipIndex === idx)
             : undefined;
-        triggerEditAutoPreview(
-          seg ? { startSec: seg.startSec, endSec: seg.endSec } : undefined
-        );
+        if (!seg) {
+          triggerEditAutoPreview();
+          return;
+        }
+        // Anim In: play the opening beat of the clip so the entrance is visible.
+        if (patch.animIn !== undefined) {
+          const windowSec = Math.min(1.5, Math.max(0.7, seg.durationSec * 0.45));
+          triggerEditAutoPreview({
+            startSec: seg.startSec,
+            endSec: Math.min(seg.endSec, seg.startSec + windowSec),
+          });
+          return;
+        }
+        // Anim Out: play the closing beat of the clip so the exit is visible.
+        if (patch.animOut !== undefined) {
+          const windowSec = Math.min(1.5, Math.max(0.7, seg.durationSec * 0.45));
+          triggerEditAutoPreview({
+            startSec: Math.max(seg.startSec, seg.endSec - windowSec),
+            endSec: seg.endSec,
+          });
+          return;
+        }
+        triggerEditAutoPreview({ startSec: seg.startSec, endSec: seg.endSec });
       }
     },
-    [project.clips, timeline.segments, triggerEditAutoPreview, updateProject]
+    [
+      project.clips,
+      timeline.segments,
+      triggerEditAutoPreview,
+      triggerTransitionAutoPreview,
+      updateProject,
+    ]
   );
 
   const handleDuplicateClip = (clipId: string) => {
@@ -1689,7 +1778,17 @@ export function CapCutStudio({
   );
 
   const handleTransformLayerOnCanvas = useCallback(
-    (target: SelectionTarget, transform: { scale?: number; rotation?: number }) => {
+    (
+      target: SelectionTarget,
+      transform: {
+        scale?: number;
+        rotation?: number;
+        posX?: number;
+        posY?: number;
+        x?: number;
+        y?: number;
+      }
+    ) => {
       hasUserEditedRef.current = true;
       if (target.kind === "clip") {
         setProject((prev) => ({
@@ -1700,6 +1799,8 @@ export function CapCutStudio({
                   ...c,
                   ...(transform.scale !== undefined ? { scale: transform.scale } : {}),
                   ...(transform.rotation !== undefined ? { rotation: transform.rotation } : {}),
+                  ...(transform.posX !== undefined ? { posX: transform.posX } : {}),
+                  ...(transform.posY !== undefined ? { posY: transform.posY } : {}),
                 }
               : c
           ),
@@ -1714,6 +1815,8 @@ export function CapCutStudio({
                   ...o,
                   ...(transform.scale !== undefined ? { scale: transform.scale } : {}),
                   ...(transform.rotation !== undefined ? { rotation: transform.rotation } : {}),
+                  ...(transform.x !== undefined ? { x: transform.x } : {}),
+                  ...(transform.y !== undefined ? { y: transform.y } : {}),
                 }
               : o
           ),
@@ -1728,6 +1831,8 @@ export function CapCutStudio({
                   ...s,
                   ...(transform.scale !== undefined ? { scale: transform.scale } : {}),
                   ...(transform.rotation !== undefined ? { rotation: transform.rotation } : {}),
+                  ...(transform.x !== undefined ? { x: transform.x } : {}),
+                  ...(transform.y !== undefined ? { y: transform.y } : {}),
                 }
               : s
           ),
@@ -1744,6 +1849,8 @@ export function CapCutStudio({
                     ? { fontSize: Math.round(Math.max(16, Math.min(180, transform.scale * 52))) }
                     : {}),
                   ...(transform.rotation !== undefined ? { rotation: transform.rotation } : {}),
+                  ...(transform.x !== undefined ? { x: transform.x } : {}),
+                  ...(transform.y !== undefined ? { y: transform.y } : {}),
                 }
               : t
           ),
@@ -2210,14 +2317,47 @@ export function CapCutStudio({
     setMobileSheet((prev) => (prev === tool ? "timeline" : tool));
   };
 
-  const handleSelectOnTimeline = (target: SelectionTarget) => {
-    setSelection(target);
-  };
+  /**
+   * Timeline / strip selection: update selection only — never mutate clip/project edits.
+   * Immediately seek the playhead into the selected section so the preview shows its frame.
+   */
+  const handleSelectOnTimeline = useCallback(
+    (target: SelectionTarget) => {
+      setSelection(target);
+      if (target.kind === "none" || target.kind === "brandCard") return;
+
+      const range = resolvePlaybackRange(project, timeline, target, false);
+      if (!range.isScoped) return;
+
+      // Pause and show the selected section's frame (slightly inset from the in-point).
+      setIsPlaying(false);
+      if (autoPreviewTimerRef.current !== null) {
+        window.clearTimeout(autoPreviewTimerRef.current);
+        autoPreviewTimerRef.current = null;
+      }
+      const inset = Math.min(0.12, Math.max(0, (range.endSec - range.startSec) * 0.08));
+      setCurrentTime(Number((range.startSec + inset).toFixed(3)));
+      canvasHandleRef.current?.unlockPlayback();
+    },
+    [project, timeline]
+  );
 
   const handleSelectTransitionForClip = (clipId: string) => {
-    setSelection({ kind: "clip", id: clipId });
+    handleSelectOnTimeline({ kind: "clip", id: clipId });
     setMobileSheet("edit");
+    // Show the cut transition immediately when the transition handle is pressed.
+    triggerTransitionAutoPreview(clipId);
   };
+
+  const handleDeleteOutro = useCallback(() => {
+    updateProject((p) => ({
+      ...p,
+      branding: { ...p.branding, showOutroCard: false },
+      updatedAt: Date.now(),
+    }));
+    setSelection({ kind: "none" });
+    showToast("info", "Outro removed from the timeline.");
+  }, [showToast, updateProject]);
 
   const inspectorNode = (
     <StudioInspector
@@ -2232,7 +2372,17 @@ export function CapCutStudio({
           transition: style,
           clips: prev.clips.map((c) => ({ ...c, transitionIn: style })),
         }));
-        triggerEditAutoPreview();
+        // Preview the first real cut so the transition is visible immediately.
+        const firstCut = project.clips.find(
+          (c, i) => i > 0 && !c.isPlaceholder && (c.transitionIn ?? style) !== "none"
+        );
+        if (firstCut) {
+          triggerTransitionAutoPreview(firstCut.id);
+        } else if (selection.kind === "clip") {
+          triggerTransitionAutoPreview(selection.id);
+        } else {
+          triggerEditAutoPreview();
+        }
       }}
       onSplitAtPlayhead={handleSplitAtPlayhead}
       onFreezeFrame={() => void handleFreezeFrame()}
@@ -2255,12 +2405,21 @@ export function CapCutStudio({
         }));
         setSelection({ kind: "none" });
       }}
-      onUpdateTextLayer={(id, patch) =>
+      onUpdateTextLayer={(id, patch) => {
         updateProject((prev) => ({
           ...prev,
           textLayers: (prev.textLayers ?? []).map((t) => (t.id === id ? { ...t, ...patch } : t)),
-        }))
-      }
+        }));
+        if (patch.animation !== undefined) {
+          const tx = (project.textLayers ?? []).find((t) => t.id === id);
+          if (tx) {
+            triggerEditAutoPreview({
+              startSec: tx.startSec,
+              endSec: tx.startSec + Math.max(0.8, Math.min(2.2, tx.durationSec)),
+            });
+          }
+        }
+      }}
       onDuplicateTextLayer={(id) =>
         updateProject((prev) => {
           const orig = (prev.textLayers ?? []).find((t) => t.id === id);
@@ -2280,12 +2439,21 @@ export function CapCutStudio({
         }));
         setSelection({ kind: "none" });
       }}
-      onUpdateSticker={(id, patch) =>
+      onUpdateSticker={(id, patch) => {
         updateProject((prev) => ({
           ...prev,
           stickers: (prev.stickers ?? []).map((s) => (s.id === id ? { ...s, ...patch } : s)),
-        }))
-      }
+        }));
+        if (patch.animation !== undefined) {
+          const st = (project.stickers ?? []).find((s) => s.id === id);
+          if (st) {
+            triggerEditAutoPreview({
+              startSec: st.startSec,
+              endSec: st.startSec + Math.max(0.8, Math.min(2.2, st.durationSec)),
+            });
+          }
+        }
+      }}
       onDeleteSticker={(id) => {
         updateProject((prev) => ({
           ...prev,
@@ -2595,7 +2763,7 @@ export function CapCutStudio({
                   return (
                     <div
                       key={clip.id}
-                      onClick={() => setSelection({ kind: "clip", id: clip.id })}
+                      onClick={() => handleSelectOnTimeline({ kind: "clip", id: clip.id })}
                       className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2 transition ${
                         isSel
                           ? "border-[#1e3a5f] bg-[#e9f2ff] ring-1 ring-[#1e3a5f]/25"
@@ -2640,7 +2808,7 @@ export function CapCutStudio({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelection({ kind: "clip", id: clip.id });
+                          handleSelectOnTimeline({ kind: "clip", id: clip.id });
                           setMobileSheet("edit");
                         }}
                         className="rounded-lg border border-[#cdd9ea] bg-[#f4f7fc] px-2.5 py-1 text-[10px] font-semibold text-[#1e3a5f] hover:bg-[#e5eefb]"
@@ -3948,12 +4116,20 @@ export function CapCutStudio({
                 <input
                   type="checkbox"
                   checked={project.branding.showOutroCard}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
                     updateProject((p) => ({
                       ...p,
-                      branding: { ...p.branding, showOutroCard: e.target.checked },
-                    }))
-                  }
+                      branding: { ...p.branding, showOutroCard: enabled },
+                    }));
+                    if (!enabled) {
+                      setSelection({ kind: "none" });
+                    } else {
+                      setSelection({ kind: "outro" });
+                      // Preview after timeline recomputes with the new outro segment
+                      window.setTimeout(() => handleJumpToOutro(), 0);
+                    }
+                  }}
                   className="accent-[#1e3a5f]"
                 />
               </label>
@@ -4229,12 +4405,19 @@ export function CapCutStudio({
                 <input
                   type="checkbox"
                   checked={project.branding.showOutroCard}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
                     updateProject((p) => ({
                       ...p,
-                      branding: { ...p.branding, showOutroCard: e.target.checked },
-                    }))
-                  }
+                      branding: { ...p.branding, showOutroCard: enabled },
+                    }));
+                    if (!enabled) {
+                      setSelection({ kind: "none" });
+                    } else {
+                      setSelection({ kind: "outro" });
+                      window.setTimeout(() => handleJumpToOutro(), 0);
+                    }
+                  }}
                   className="accent-[#b45309]"
                 />
               </label>
@@ -4468,6 +4651,53 @@ export function CapCutStudio({
   const QUICK_SPEED_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
   const selectedRealClip =
     selectedClipForBar && !selectedClipForBar.isPlaceholder ? selectedClipForBar : null;
+  const outroSelected = selection.kind === "outro" && project.branding.showOutroCard;
+
+  const outroSelectionActionBar = outroSelected ? (
+    <div
+      data-clip-action-bar="true"
+      data-outro-action-bar="true"
+      role="toolbar"
+      aria-label="Selected outro actions"
+      className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto border-t border-[#fcd34d] bg-gradient-to-r from-[#fffbeb] via-[#fef3c7] to-[#fde68a] px-1.5 py-1 text-[11px] shadow-2xs"
+    >
+      <span className="max-w-[96px] shrink-0 truncate rounded-md border border-[#f59e0b] bg-[#ffffff]/90 px-1.5 py-0.5 text-[10px] font-bold text-[#92400e]">
+        Outro
+      </span>
+      <button
+        type="button"
+        data-action-jump-outro="true"
+        onClick={handleJumpToOutro}
+        title="Jump preview to outro"
+        aria-label="Jump preview to outro"
+        className="inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#fbbf24] bg-[#ffffff] px-2 text-[11px] font-semibold text-[#92400e] hover:bg-[#fffbeb] touch-manipulation"
+      >
+        <span>▶</span>
+        <span>Preview</span>
+      </button>
+      <button
+        type="button"
+        data-action-delete-outro="true"
+        onClick={handleDeleteOutro}
+        title="Delete outro from timeline"
+        aria-label="Delete outro"
+        className="inline-flex h-[36px] sm:h-7 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-2 text-[11px] font-semibold text-[#be123c] hover:bg-[#ffe4e6] touch-manipulation"
+      >
+        <span>🗑</span>
+        <span>Delete</span>
+      </button>
+      <button
+        type="button"
+        data-action-deselect="true"
+        onClick={() => setSelection({ kind: "none" })}
+        title="Deselect outro"
+        aria-label="Deselect outro"
+        className="ml-auto inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg border border-[#cbd5e1] bg-[#ffffff] text-xs font-bold text-[#64748b] hover:bg-[#f1f5f9] touch-manipulation"
+      >
+        ✕
+      </button>
+    </div>
+  ) : null;
 
   const clipSelectionActionBar = selectedRealClip ? (
     <div
@@ -4610,6 +4840,8 @@ export function CapCutStudio({
       </button>
     </div>
   ) : null;
+
+  const selectionActionBar = outroSelectionActionBar ?? clipSelectionActionBar;
 
   return (
     <div className="studio-bright-theme fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#f4f7fc] text-[#16233b] select-none">
@@ -5112,7 +5344,7 @@ export function CapCutStudio({
           </div>
 
           {/* Floating Clip Selection Action Bar (Desktop) */}
-          {clipSelectionActionBar}
+          {selectionActionBar}
 
           {/* Bottom Full-Width Multi-Track Timeline */}
           <div className="h-[212px] shrink-0">
@@ -5366,7 +5598,7 @@ export function CapCutStudio({
                   setIsPlaying(false);
                   setCurrentTime(s);
                 }}
-                onSelect={(target) => setSelection(target)}
+                onSelect={handleSelectOnTimeline}
                 onSelectTransitionForClip={handleSelectTransitionForClip}
                 onAddMediaClick={() => {
                   pendingSlotIdRef.current = null;
@@ -5382,7 +5614,7 @@ export function CapCutStudio({
             if (mobileSheet === "timeline") {
               return (
                 <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]">
-                  {clipSelectionActionBar}
+                  {selectionActionBar}
                   <div
                     data-mobile-timeline-pane="true"
                     className="flex-1 min-h-0 overflow-hidden bg-[#ffffff]"
@@ -5398,7 +5630,7 @@ export function CapCutStudio({
             if (pinTimeline) {
               return (
                 <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]">
-                  {clipSelectionActionBar}
+                  {selectionActionBar}
                   <div
                     data-mobile-timeline-pane="true"
                     data-pinned-timeline="true"

@@ -26,9 +26,11 @@ import {
   type FocalPointResult,
 } from "@/lib/studio/smartReframe";
 import {
+  clampClipPan,
   clampTransformScale,
   computePinchTwistDelta,
   computeTwoFingerMetrics,
+  computeTwoFingerPanDelta,
   snapAngleDeg,
   type GesturePoint,
   type TwoFingerMetrics,
@@ -59,7 +61,14 @@ interface StudioCanvasProps {
   onMoveLayer?: (target: SelectionTarget, x: number, y: number) => void;
   onTransformLayer?: (
     target: SelectionTarget,
-    transform: { scale?: number; rotation?: number }
+    transform: {
+      scale?: number;
+      rotation?: number;
+      posX?: number;
+      posY?: number;
+      x?: number;
+      y?: number;
+    }
   ) => void;
   onPickFocalPoint?: (clipId: string, focalX: number, focalY: number) => void;
   onCancelFocalPick?: () => void;
@@ -123,20 +132,28 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
   const [snapGuides, setSnapGuides] = useState<{ cx: boolean; cy: boolean }>({ cx: false, cy: false });
   const [isDragOver, setIsDragOver] = useState(false);
 
-  // Preview-only view zoom/rotation when no clip/overlay is selected (never affects export)
-  const [viewTransform, setViewTransform] = useState<{ scale: number; rotation: number }>({
+  // Preview-only view zoom/rotation/pan when no clip is selected (never affects export)
+  const [viewTransform, setViewTransform] = useState<{
+    scale: number;
+    rotation: number;
+    panX: number;
+    panY: number;
+  }>({
     scale: 1,
     rotation: 0,
+    panX: 0,
+    panY: 0,
   });
   const viewTransformRef = useRef(viewTransform);
   viewTransformRef.current = viewTransform;
 
-  // Brief HUD readout while pinching/twisting on the canvas
+  // Brief HUD readout while pinching/twisting/panning on the canvas
   const [gestureHud, setGestureHud] = useState<{
     mode: "layer" | "view";
     scale: number;
     rotation: number;
     snapped: boolean;
+    panHint?: string;
   } | null>(null);
   const gestureHudTimerRef = useRef<number | null>(null);
   const activePointersRef = useRef<Map<number, GesturePoint>>(new Map());
@@ -146,6 +163,11 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     startMetrics: TwoFingerMetrics;
     startScale: number;
     startRotation: number;
+    /** Clip posX/posY or layer x/y, or view panX/panY at gesture start */
+    startPanX: number;
+    startPanY: number;
+    canvasWidth: number;
+    canvasHeight: number;
   } | null>(null);
   const lastTapTimeRef = useRef<number>(0);
   const stageWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -745,27 +767,59 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
       selection.kind === "sticker");
 
   const getSelectedTransformValues = useCallback(
-    (sel: SelectionTarget): { scale: number; rotation: number } | null => {
+    (
+      sel: SelectionTarget
+    ): {
+      scale: number;
+      rotation: number;
+      panX: number;
+      panY: number;
+      panMode: "clip" | "layer";
+    } | null => {
       const p = projectRef.current;
       if (sel.kind === "clip") {
         const clip = p.clips.find((c) => c.id === sel.id);
         if (!clip || clip.isPlaceholder) return null;
-        return { scale: clip.scale ?? 1, rotation: clip.rotation ?? 0 };
+        return {
+          scale: clip.scale ?? 1,
+          rotation: clip.rotation ?? 0,
+          panX: clip.posX ?? 0,
+          panY: clip.posY ?? 0,
+          panMode: "clip",
+        };
       }
       if (sel.kind === "overlay") {
         const ov = (p.overlays ?? []).find((o) => o.id === sel.id);
         if (!ov) return null;
-        return { scale: ov.scale ?? 0.35, rotation: ov.rotation ?? 0 };
+        return {
+          scale: ov.scale ?? 0.35,
+          rotation: ov.rotation ?? 0,
+          panX: ov.x,
+          panY: ov.y,
+          panMode: "layer",
+        };
       }
       if (sel.kind === "sticker") {
         const st = (p.stickers ?? []).find((s) => s.id === sel.id);
         if (!st) return null;
-        return { scale: st.scale ?? 1, rotation: st.rotation ?? 0 };
+        return {
+          scale: st.scale ?? 1,
+          rotation: st.rotation ?? 0,
+          panX: st.x,
+          panY: st.y,
+          panMode: "layer",
+        };
       }
       if (sel.kind === "text") {
         const tx = (p.textLayers ?? []).find((t) => t.id === sel.id);
         if (!tx) return null;
-        return { scale: (tx.fontSize ?? 52) / 52, rotation: tx.rotation ?? 0 };
+        return {
+          scale: (tx.fontSize ?? 52) / 52,
+          rotation: tx.rotation ?? 0,
+          panX: tx.x,
+          panY: tx.y,
+          panMode: "layer",
+        };
       }
       return null;
     },
@@ -778,8 +832,14 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
   onTransformLayerRef.current = onTransformLayer;
 
   const flashGestureHud = useCallback(
-    (mode: "layer" | "view", scale: number, rotation: number, snapped: boolean) => {
-      setGestureHud({ mode, scale, rotation, snapped });
+    (
+      mode: "layer" | "view",
+      scale: number,
+      rotation: number,
+      snapped: boolean,
+      panHint?: string
+    ) => {
+      setGestureHud({ mode, scale, rotation, snapped, panHint });
       if (gestureHudTimerRef.current) window.clearTimeout(gestureHudTimerRef.current);
       gestureHudTimerRef.current = window.setTimeout(() => {
         setGestureHud(null);
@@ -798,43 +858,95 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     if (selection.kind === "clip") {
       const clip = project.clips.find((c) => c.id === selection.id);
       if (!clip || clip.isPlaceholder) return null;
-      return { scale: clip.scale ?? 1, rotation: clip.rotation ?? 0, defaultScale: 1 };
+      return {
+        scale: clip.scale ?? 1,
+        rotation: clip.rotation ?? 0,
+        panX: clip.posX ?? 0,
+        panY: clip.posY ?? 0,
+        defaultScale: 1,
+        defaultPanX: 0,
+        defaultPanY: 0,
+        panMode: "clip" as const,
+      };
     }
     if (selection.kind === "overlay") {
       const ov = (project.overlays ?? []).find((o) => o.id === selection.id);
       if (!ov) return null;
-      return { scale: ov.scale ?? 0.35, rotation: ov.rotation ?? 0, defaultScale: 0.35 };
+      return {
+        scale: ov.scale ?? 0.35,
+        rotation: ov.rotation ?? 0,
+        panX: ov.x,
+        panY: ov.y,
+        defaultScale: 0.35,
+        defaultPanX: 0.5,
+        defaultPanY: 0.5,
+        panMode: "layer" as const,
+      };
     }
     if (selection.kind === "sticker") {
       const st = (project.stickers ?? []).find((s) => s.id === selection.id);
       if (!st) return null;
-      return { scale: st.scale ?? 1, rotation: st.rotation ?? 0, defaultScale: 1 };
+      return {
+        scale: st.scale ?? 1,
+        rotation: st.rotation ?? 0,
+        panX: st.x,
+        panY: st.y,
+        defaultScale: 1,
+        defaultPanX: 0.5,
+        defaultPanY: 0.5,
+        panMode: "layer" as const,
+      };
     }
     if (selection.kind === "text") {
       const tx = (project.textLayers ?? []).find((t) => t.id === selection.id);
       if (!tx) return null;
-      return { scale: (tx.fontSize ?? 52) / 52, rotation: tx.rotation ?? 0, defaultScale: 1 };
+      return {
+        scale: (tx.fontSize ?? 52) / 52,
+        rotation: tx.rotation ?? 0,
+        panX: tx.x,
+        panY: tx.y,
+        defaultScale: 1,
+        defaultPanX: 0.5,
+        defaultPanY: 0.5,
+        panMode: "layer" as const,
+      };
     }
     return null;
   }, [selection, project.clips, project.overlays, project.stickers, project.textLayers]);
 
   const hasNonDefaultView =
-    Math.abs(viewTransform.scale - 1) > 0.01 || Math.abs(viewTransform.rotation) > 0.5;
+    Math.abs(viewTransform.scale - 1) > 0.01 ||
+    Math.abs(viewTransform.rotation) > 0.5 ||
+    Math.abs(viewTransform.panX) > 1 ||
+    Math.abs(viewTransform.panY) > 1;
   const hasNonDefaultSelectedTransform = Boolean(
     selectedTransformValues &&
       (Math.abs(selectedTransformValues.scale - selectedTransformValues.defaultScale) > 0.02 ||
-        Math.abs(selectedTransformValues.rotation) > 0.5)
+        Math.abs(selectedTransformValues.rotation) > 0.5 ||
+        Math.abs(selectedTransformValues.panX - selectedTransformValues.defaultPanX) > 0.02 ||
+        Math.abs(selectedTransformValues.panY - selectedTransformValues.defaultPanY) > 0.02)
   );
 
   const handleResetTransform = useCallback(() => {
     if (hasNonDefaultView) {
-      setViewTransform({ scale: 1, rotation: 0 });
+      setViewTransform({ scale: 1, rotation: 0, panX: 0, panY: 0 });
     }
     if (isTransformableSelection && onTransformLayer && selectedTransformValues) {
-      onTransformLayer(selection, {
-        scale: selectedTransformValues.defaultScale,
-        rotation: 0,
-      });
+      if (selectedTransformValues.panMode === "clip") {
+        onTransformLayer(selection, {
+          scale: selectedTransformValues.defaultScale,
+          rotation: 0,
+          posX: 0,
+          posY: 0,
+        });
+      } else {
+        onTransformLayer(selection, {
+          scale: selectedTransformValues.defaultScale,
+          rotation: 0,
+          x: selectedTransformValues.defaultPanX,
+          y: selectedTransformValues.defaultPanY,
+        });
+      }
     }
     setGestureHud(null);
   }, [
@@ -906,20 +1018,40 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
     }
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // Enter unified two-finger pinch-zoom + twist-rotate when 2 pointers are active
+    // Enter unified two-finger pinch-zoom + twist-rotate + pan when 2 pointers are active
+    // (canvas-only — never attached to the mobile divider / timeline).
     if (activePointersRef.current.size === 2) {
       dragStateRef.current = null;
       setSnapGuides({ cx: false, cy: false });
       const pts = Array.from(activePointersRef.current.values());
       const startMetrics = computeTwoFingerMetrics(pts[0], pts[1]);
+      const rect = canvasRef.current.getBoundingClientRect();
       const selVals = onTransformLayer ? getSelectedTransformValues(selection) : null;
-      if (selVals && onTransformLayer) {
+      // Clip selection pans exported clip position; otherwise pan is view-only.
+      // Overlay/text/sticker still get scale/rotate on the layer, with view pan for slide.
+      if (selVals && onTransformLayer && selection.kind === "clip") {
         pinchSessionRef.current = {
           mode: "layer",
           target: selection,
           startMetrics,
           startScale: selVals.scale,
           startRotation: selVals.rotation,
+          startPanX: selVals.panX,
+          startPanY: selVals.panY,
+          canvasWidth: Math.max(1, rect.width),
+          canvasHeight: Math.max(1, rect.height),
+        };
+      } else if (selVals && onTransformLayer) {
+        pinchSessionRef.current = {
+          mode: "layer",
+          target: selection,
+          startMetrics,
+          startScale: selVals.scale,
+          startRotation: selVals.rotation,
+          startPanX: viewTransformRef.current.panX,
+          startPanY: viewTransformRef.current.panY,
+          canvasWidth: Math.max(1, rect.width),
+          canvasHeight: Math.max(1, rect.height),
         };
       } else {
         pinchSessionRef.current = {
@@ -928,6 +1060,10 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
           startMetrics,
           startScale: viewTransformRef.current.scale,
           startRotation: viewTransformRef.current.rotation,
+          startPanX: viewTransformRef.current.panX,
+          startPanY: viewTransformRef.current.panY,
+          canvasWidth: Math.max(1, rect.width),
+          canvasHeight: Math.max(1, rect.height),
         };
       }
       return;
@@ -955,7 +1091,7 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
       activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
 
-    // Active two-finger pinch + twist gesture
+    // Active two-finger pinch + twist + pan gesture
     const pinch = pinchSessionRef.current;
     if (pinch && activePointersRef.current.size >= 2) {
       const pts = Array.from(activePointersRef.current.values());
@@ -964,23 +1100,70 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
         pinch.startMetrics,
         curMetrics
       );
+      const { deltaX, deltaY } = computeTwoFingerPanDelta(pinch.startMetrics, curMetrics);
       const { angle: snappedRot, snapped } = snapAngleDeg(
         pinch.startRotation + deltaAngleDeg,
         4
       );
 
-      if (pinch.mode === "layer" && onTransformLayer) {
+      if (pinch.mode === "layer" && onTransformLayer && pinch.target.kind === "clip") {
+        const minS = 0.25;
+        const maxS = 4;
+        const nextScale = clampTransformScale(pinch.startScale * scaleFactor, minS, maxS);
+        // Screen drag → normalized clip pos (-1..1); drag right/down moves content with fingers.
+        const nextPosX = clampClipPan(pinch.startPanX + (deltaX / pinch.canvasWidth) * 2);
+        const nextPosY = clampClipPan(pinch.startPanY + (deltaY / pinch.canvasHeight) * 2);
+        onTransformLayer(pinch.target, {
+          scale: nextScale,
+          rotation: snappedRot,
+          posX: nextPosX,
+          posY: nextPosY,
+        });
+        flashGestureHud(
+          "layer",
+          nextScale,
+          snappedRot,
+          snapped,
+          Math.abs(nextPosX) > 0.02 || Math.abs(nextPosY) > 0.02 ? "pan" : undefined
+        );
+      } else if (pinch.mode === "layer" && onTransformLayer) {
         const minS = pinch.target.kind === "overlay" ? 0.12 : 0.25;
         const maxS = pinch.target.kind === "overlay" ? 1.5 : 4;
         const nextScale = clampTransformScale(pinch.startScale * scaleFactor, minS, maxS);
         onTransformLayer(pinch.target, { scale: nextScale, rotation: snappedRot });
-        flashGestureHud("layer", nextScale, snappedRot, snapped);
+        // Non-clip layer selection: two-finger slide pans the view only (one-finger drag moves the layer).
+        const nextPanX = pinch.startPanX + deltaX;
+        const nextPanY = pinch.startPanY + deltaY;
+        viewTransformRef.current = {
+          ...viewTransformRef.current,
+          panX: nextPanX,
+          panY: nextPanY,
+        };
+        setViewTransform({ ...viewTransformRef.current });
+        flashGestureHud(
+          "layer",
+          nextScale,
+          snappedRot,
+          snapped,
+          Math.hypot(deltaX, deltaY) > 6 ? "pan" : undefined
+        );
       } else {
         const nextScale = clampTransformScale(pinch.startScale * scaleFactor, 0.5, 4);
-        const next = { scale: nextScale, rotation: snappedRot };
+        const next = {
+          scale: nextScale,
+          rotation: snappedRot,
+          panX: pinch.startPanX + deltaX,
+          panY: pinch.startPanY + deltaY,
+        };
         viewTransformRef.current = next;
         setViewTransform(next);
-        flashGestureHud("view", nextScale, snappedRot, snapped);
+        flashGestureHud(
+          "view",
+          nextScale,
+          snappedRot,
+          snapped,
+          Math.hypot(deltaX, deltaY) > 6 ? "pan" : undefined
+        );
       }
       return;
     }
@@ -1134,7 +1317,7 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
           style={
             hasNonDefaultView
               ? {
-                  transform: `scale(${viewTransform.scale}) rotate(${viewTransform.rotation}deg)`,
+                  transform: `translate(${viewTransform.panX}px, ${viewTransform.panY}px) scale(${viewTransform.scale}) rotate(${viewTransform.rotation}deg)`,
                   transformOrigin: "center center",
                 }
               : undefined
@@ -1158,18 +1341,27 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
               <span>
                 {gestureHud.mode === "view" ? "View " : ""}
                 {Math.round(gestureHud.scale * 100)}% · {gestureHud.rotation}°
+                {gestureHud.panHint ? " · pan" : ""}
                 {gestureHud.snapped ? " ✦" : ""}
               </span>
             ) : hasNonDefaultView ? (
               <span>
                 View {Math.round(viewTransform.scale * 100)}%
                 {viewTransform.rotation !== 0 ? ` · ${viewTransform.rotation}°` : ""}
+                {Math.abs(viewTransform.panX) > 1 || Math.abs(viewTransform.panY) > 1
+                  ? " · pan"
+                  : ""}
               </span>
             ) : selectedTransformValues ? (
               <span>
                 {Math.round(selectedTransformValues.scale * 100)}%
                 {selectedTransformValues.rotation !== 0
                   ? ` · ${selectedTransformValues.rotation}°`
+                  : ""}
+                {Math.abs(selectedTransformValues.panX - selectedTransformValues.defaultPanX) >
+                  0.02 ||
+                Math.abs(selectedTransformValues.panY - selectedTransformValues.defaultPanY) > 0.02
+                  ? " · pan"
                   : ""}
               </span>
             ) : null}

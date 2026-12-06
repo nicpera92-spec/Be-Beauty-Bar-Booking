@@ -42,10 +42,12 @@ import {
 import {
   TIMELINE_MAX_ZOOM,
   TIMELINE_MIN_ZOOM,
+  clampClipPan,
   clampTransformScale,
   computeAnchoredTimelineZoom,
   computePinchTwistDelta,
   computeTwoFingerMetrics,
+  computeTwoFingerPanDelta,
   normalizeAngleDeg,
   snapAngleDeg,
 } from "./gestures";
@@ -110,11 +112,16 @@ const emptyTimeline = computeTimeline(emptyProj);
 assert.ok(emptyTimeline.totalDurationSec >= 5 && emptyTimeline.totalDurationSec <= 60);
 assert.equal(emptyTimeline.fps, 30);
 assert.equal(emptyTimeline.segments[0]?.kind, "empty", "Empty project should start on main stage at t=0 so top-left logo is visible immediately");
-assert.equal(emptyTimeline.segments[emptyTimeline.segments.length - 1]?.kind, "outro", "Outro card should appear at the end of empty timeline when enabled");
+assert.equal(emptyProj.branding.showOutroCard, false, "New blank projects must not include an outro by default");
+assert.ok(
+  !emptyTimeline.segments.some((s) => s.kind === "outro"),
+  "Empty default timeline must not include an outro segment"
+);
 
-// 3. Multi-clip sequencing creates non-zero clip segments + outro card
+// 3. Multi-clip sequencing creates non-zero clip segments + outro card when enabled
 const multiProj = {
   ...emptyProj,
+  branding: { ...emptyProj.branding, showOutroCard: true },
   clips: [makeClip("c1"), makeClip("c2"), makeClip("c3")],
   timingMode: "custom" as const,
   durationSec: 15,
@@ -569,6 +576,7 @@ assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher 
 {
   assert.equal(emptyProj.colorGrade, "natural", "New projects start with natural colorGrade");
   assert.equal(emptyProj.branding.showShimmer, false, "New projects start with shimmer off");
+  assert.equal(emptyProj.branding.showOutroCard, false, "New projects start without an outro card");
   assert.equal(emptyProj.transition, "none", "New projects start with cut/no forced transition");
   assert.equal((emptyProj.effects ?? []).length, 0, "New projects start with zero video effects");
 
@@ -664,6 +672,16 @@ assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher 
   assert.ok(Math.abs(delta.scaleFactor - 2) < 0.01);
   assert.ok(Math.abs(delta.deltaAngleDeg - 90) < 0.01);
 
+  // Two-finger pan follows midpoint slide
+  const panStart = computeTwoFingerMetrics({ x: 100, y: 100 }, { x: 200, y: 100 });
+  const panMoved = computeTwoFingerMetrics({ x: 140, y: 130 }, { x: 240, y: 130 });
+  const pan = computeTwoFingerPanDelta(panStart, panMoved);
+  assert.ok(Math.abs(pan.deltaX - 40) < 0.01);
+  assert.ok(Math.abs(pan.deltaY - 30) < 0.01);
+  assert.equal(clampClipPan(1.5), 1);
+  assert.equal(clampClipPan(-2), -1);
+  assert.equal(clampClipPan(0.2555), 0.256);
+
   // Scale clamping
   assert.equal(clampTransformScale(10, 0.25, 4), 4);
   assert.equal(clampTransformScale(0.05, 0.25, 4), 0.25);
@@ -750,6 +768,17 @@ assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher 
   assert.equal(loopStep.shouldPause, false);
   assert.equal(loopStep.looped, true);
   assert.equal(loopStep.nextTime, clip2Range.startSec);
+
+  // Outro selection scopes playback to the outro segment when present
+  const withOutro = {
+    ...p,
+    branding: { ...p.branding, showOutroCard: true },
+  };
+  const tlOutro = computeTimeline(withOutro);
+  const outroRange = resolvePlaybackRange(withOutro, tlOutro, { kind: "outro" }, false);
+  assert.equal(outroRange.isScoped, true);
+  assert.equal(outroRange.label, "Outro");
+  assert.ok(outroRange.endSec > outroRange.startSec);
 }
 
 console.log("All Content Studio + CapCut engine unit tests passed!");

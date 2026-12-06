@@ -683,4 +683,5 @@ export type SelectionTarget =
   | { kind: "sticker"; id: string }
   | { kind: "effect"; id: string }
   | { kind: "audio"; id: string }
-  | { kind: "brandCard" };
+  | { kind: "brandCard" }
+  | { kind: "outro" };

@@ -83,6 +83,27 @@ export const ANIM_OUT_OPTIONS: { id: ClipAnimOut; label: string }[] = [
   { id: "blur-out", label: "Blur Out" },
 ];
 
+export const CAMERA_MOTION_OPTIONS: { id: MotionStyle; label: string; icon: string }[] = [
+  { id: "auto", label: "Auto", icon: "✦" },
+  { id: "zoom-in", label: "Zoom In", icon: "＋" },
+  { id: "zoom-out", label: "Zoom Out", icon: "－" },
+  { id: "pan-left", label: "Pan Left", icon: "←" },
+  { id: "pan-right", label: "Pan Right", icon: "→" },
+  { id: "static", label: "Still", icon: "■" },
+];
+
+export const TEXT_ANIM_OPTIONS: { id: TextAnimationStyle; label: string }[] = [
+  { id: "none", label: "None" },
+  { id: "fade", label: "Fade" },
+  { id: "typewriter", label: "Typewriter" },
+  { id: "pop", label: "Pop Up" },
+  { id: "slide-up", label: "Slide Up" },
+  { id: "slide-left", label: "Slide Left" },
+  { id: "bounce", label: "Bounce" },
+  { id: "glow", label: "Glow" },
+  { id: "karaoke", label: "Karaoke" },
+];
+
 export const SPEED_CURVES: { id: SpeedCurveId; label: string }[] = [
   { id: "normal", label: "Normal" },
   { id: "montage", label: "Montage" },
@@ -755,56 +776,84 @@ export function StudioInspector({
           </div>
         )}
 
-        {/* Animations & Motion */}
+        {/* Animations & Motion — flat on-screen buttons (no dropdowns) so timeline/preview stay visible */}
         <div className={CARD_CLS}>
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
             Clip Animations &amp; Motion
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1">
-              <span className="text-[10px] font-medium text-[#526580]">In Animation</span>
-              <select
-                value={clip.animIn ?? "none"}
-                onChange={(e) => onUpdateClip(clip.id, { animIn: e.target.value as ClipAnimIn })}
-                className={INPUT_CLS}
-              >
-                {ANIM_IN_OPTIONS.map((a) => (
-                  <option key={a.id} value={a.id}>
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-medium text-[#526580]">In Animation</span>
+            <div className="flex flex-wrap gap-1" data-anim-in-grid="true">
+              {ANIM_IN_OPTIONS.map((a) => {
+                const active = (clip.animIn ?? "none") === a.id;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    data-anim-in={a.id}
+                    aria-pressed={active}
+                    onClick={() => onUpdateClip(clip.id, { animIn: a.id })}
+                    className={`rounded-md px-2 py-1.5 text-[10px] font-semibold touch-manipulation transition ${
+                      active
+                        ? "bg-[#1e3a5f] text-[#ffffff] shadow-2xs"
+                        : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                    }`}
+                  >
                     {a.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-medium text-[#526580]">Out Animation</span>
-              <select
-                value={clip.animOut ?? "none"}
-                onChange={(e) => onUpdateClip(clip.id, { animOut: e.target.value as ClipAnimOut })}
-                className={INPUT_CLS}
-              >
-                {ANIM_OUT_OPTIONS.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <label className="block space-y-1">
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-medium text-[#526580]">Out Animation</span>
+            <div className="flex flex-wrap gap-1" data-anim-out-grid="true">
+              {ANIM_OUT_OPTIONS.map((a) => {
+                const active = (clip.animOut ?? "none") === a.id;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    data-anim-out={a.id}
+                    aria-pressed={active}
+                    onClick={() => onUpdateClip(clip.id, { animOut: a.id })}
+                    className={`rounded-md px-2 py-1.5 text-[10px] font-semibold touch-manipulation transition ${
+                      active
+                        ? "bg-[#1e3a5f] text-[#ffffff] shadow-2xs"
+                        : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                    }`}
+                  >
+                    {a.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="space-y-1.5">
             <span className="text-[10px] font-medium text-[#526580]">Camera Motion</span>
-            <select
-              value={clip.motion}
-              onChange={(e) => onUpdateClip(clip.id, { motion: e.target.value as MotionStyle })}
-              className={INPUT_CLS}
-            >
-              <option value="auto">Auto</option>
-              <option value="zoom-in">Slow Zoom In</option>
-              <option value="zoom-out">Slow Zoom Out</option>
-              <option value="pan-left">Pan Left</option>
-              <option value="pan-right">Pan Right</option>
-              <option value="static">Still (No Camera Motion)</option>
-            </select>
-          </label>
+            <div className="grid grid-cols-3 gap-1" data-camera-motion-grid="true">
+              {CAMERA_MOTION_OPTIONS.map((m) => {
+                const active = clip.motion === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    data-camera-motion={m.id}
+                    aria-pressed={active}
+                    onClick={() => onUpdateClip(clip.id, { motion: m.id })}
+                    className={`inline-flex flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 text-[10px] font-semibold touch-manipulation transition ${
+                      active
+                        ? "bg-[#1e3a5f] text-[#ffffff] shadow-2xs"
+                        : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                    }`}
+                  >
+                    <span className="text-[12px] leading-none">{m.icon}</span>
+                    <span className="leading-tight">{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Transition Into This Clip */}
@@ -1192,44 +1241,46 @@ export function StudioInspector({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <label className="space-y-1">
-            <span className="text-[10px] font-medium text-[#526580]">Font</span>
-            <select
-              value={tx.fontFamily}
-              onChange={(e) =>
-                onUpdateTextLayer(tx.id, { fontFamily: e.target.value as LayerFontFamily })
-              }
-              className={INPUT_CLS}
-            >
-              <option value="editorial">Editorial Serif</option>
-              <option value="modern">Modern Sans</option>
-              <option value="classic">Classic Serif</option>
-              <option value="impact">Bold Impact</option>
-              <option value="script">Luxury Script</option>
-              <option value="mono">Monospace</option>
-            </select>
-          </label>
-          <label className="space-y-1">
-            <span className="text-[10px] font-medium text-[#526580]">Animation</span>
-            <select
-              value={tx.animation}
-              onChange={(e) =>
-                onUpdateTextLayer(tx.id, { animation: e.target.value as TextAnimationStyle })
-              }
-              className={INPUT_CLS}
-            >
-              <option value="none">None</option>
-              <option value="fade">Fade</option>
-              <option value="typewriter">Typewriter</option>
-              <option value="pop">Pop Up</option>
-              <option value="slide-up">Slide Up</option>
-              <option value="slide-left">Slide Left</option>
-              <option value="bounce">Bounce</option>
-              <option value="glow">Glow Pulse</option>
-              <option value="karaoke">Karaoke Words</option>
-            </select>
-          </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-medium text-[#526580]">Font</span>
+          <select
+            value={tx.fontFamily}
+            onChange={(e) =>
+              onUpdateTextLayer(tx.id, { fontFamily: e.target.value as LayerFontFamily })
+            }
+            className={INPUT_CLS}
+          >
+            <option value="editorial">Editorial Serif</option>
+            <option value="modern">Modern Sans</option>
+            <option value="classic">Classic Serif</option>
+            <option value="impact">Bold Impact</option>
+            <option value="script">Luxury Script</option>
+            <option value="mono">Monospace</option>
+          </select>
+        </label>
+        <div className="space-y-1.5">
+          <span className="text-[10px] font-medium text-[#526580]">Animation</span>
+          <div className="flex flex-wrap gap-1" data-text-anim-grid="true">
+            {TEXT_ANIM_OPTIONS.map((a) => {
+              const active = tx.animation === a.id;
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  data-text-anim={a.id}
+                  aria-pressed={active}
+                  onClick={() => onUpdateTextLayer(tx.id, { animation: a.id })}
+                  className={`rounded-md px-2 py-1.5 text-[10px] font-semibold touch-manipulation transition ${
+                    active
+                      ? "bg-[#1e3a5f] text-[#ffffff] shadow-2xs"
+                      : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                  }`}
+                >
+                  {a.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <SliderRow

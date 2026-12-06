@@ -1,6 +1,6 @@
 /**
- * Pure two-finger pinch-zoom & twist-rotate gesture math helpers for Content Studio.
- * Shared across timeline pinch zoom, preview canvas pinch/twist, and unit tests.
+ * Pure two-finger pinch-zoom, twist-rotate & pan gesture math helpers for Content Studio.
+ * Shared across timeline pinch zoom, preview canvas pinch/twist/pan, and unit tests.
  */
 
 export const TIMELINE_MIN_ZOOM = 24;
@@ -78,6 +78,19 @@ export function computePinchTwistDelta(
 }
 
 /**
+ * Midpoint translation of a two-finger gesture in screen pixels (positive = right/down).
+ */
+export function computeTwoFingerPanDelta(
+  start: TwoFingerMetrics,
+  current: TwoFingerMetrics
+): { deltaX: number; deltaY: number } {
+  return {
+    deltaX: current.midX - start.midX,
+    deltaY: current.midY - start.midY,
+  };
+}
+
+/**
  * Clamps a numeric scale factor cleanly rounded to 3 decimal places.
  */
 export function clampTransformScale(
@@ -87,6 +100,22 @@ export function clampTransformScale(
 ): number {
   if (!Number.isFinite(scale)) return 1;
   return Number(Math.max(min, Math.min(max, scale)).toFixed(3));
+}
+
+/**
+ * Clamps clip-style pan offsets (normalized -1..1) to 3 decimal places.
+ */
+export function clampClipPan(pos: number, min = -1, max = 1): number {
+  if (!Number.isFinite(pos)) return 0;
+  return Number(Math.max(min, Math.min(max, pos)).toFixed(3));
+}
+
+/**
+ * Clamps layer center coordinates (normalized 0..1) used by overlays/text/stickers.
+ */
+export function clampLayerCenter(pos: number, min = 0.05, max = 0.95): number {
+  if (!Number.isFinite(pos)) return 0.5;
+  return Number(Math.max(min, Math.min(max, pos)).toFixed(3));
 }
 
 /**

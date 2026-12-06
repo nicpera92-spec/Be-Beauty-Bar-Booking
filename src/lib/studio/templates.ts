@@ -1543,13 +1543,15 @@ export function createDefaultProject(opts?: {
       logoScale: 1,
       showFrameBorder: false,
       showShimmer: meta.defaults.showShimmer,
-      showOutroCard: meta.defaults.showOutroCard,
       showOutroQr: true,
       outroQrLabel: "Scan to book online",
       brandCardPosition: "bottom",
       brandCardX: 0.5,
       brandCardY: 0.8,
       ...opts?.brandingOverride,
+      // Blank / new projects stay outro-free even if a brand kit override sets it;
+      // templates and Brand tools opt the outro back in explicitly.
+      showOutroCard: false,
     },
   };
 }

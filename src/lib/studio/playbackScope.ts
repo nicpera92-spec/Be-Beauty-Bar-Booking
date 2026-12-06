@@ -29,6 +29,19 @@ export function resolvePlaybackRange(
     return fullRange;
   }
 
+  if (selection.kind === "outro") {
+    const outro = timeline.segments.find((s) => s.kind === "outro");
+    if (outro && outro.endSec > outro.startSec + 0.02) {
+      return {
+        startSec: outro.startSec,
+        endSec: Math.min(totalDur, outro.endSec),
+        label: "Outro",
+        isScoped: true,
+      };
+    }
+    return fullRange;
+  }
+
   if (selection.kind === "clip") {
     const idx = project.clips.findIndex((c) => c.id === selection.id);
     if (idx >= 0) {
