@@ -177,11 +177,15 @@ export function advancePlaybackTime(
 ): { nextTime: number; shouldPause: boolean; looped: boolean } {
   const safeDt = Math.max(0, dtSec);
   const candidate = currentTime + safeDt;
+  const span = Math.max(0.05, range.endSec - range.startSec);
 
   if (range.isScoped) {
-    if (candidate >= range.endSec) {
+    if (candidate >= range.endSec - 0.0005) {
       if (loopSelection) {
-        return { nextTime: range.startSec, shouldPause: false, looped: true };
+        // Carry overshoot so the loop stays continuous (no hitch at the seam).
+        const overshoot = Math.max(0, candidate - range.endSec);
+        const wrapped = range.startSec + (overshoot % span);
+        return { nextTime: wrapped, shouldPause: false, looped: true };
       }
       return { nextTime: range.endSec, shouldPause: true, looped: false };
     }
@@ -192,8 +196,14 @@ export function advancePlaybackTime(
     };
   }
 
-  if (candidate >= range.endSec) {
-    return { nextTime: 0, shouldPause: false, looped: true };
+  if (candidate >= range.endSec - 0.0005) {
+    const overshoot = Math.max(0, candidate - range.endSec);
+    const fullSpan = Math.max(0.05, range.endSec);
+    return {
+      nextTime: overshoot % fullSpan,
+      shouldPause: false,
+      looped: true,
+    };
   }
   return { nextTime: Math.max(0, candidate), shouldPause: false, looped: false };
 }

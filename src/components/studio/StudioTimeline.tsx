@@ -9,6 +9,7 @@ import {
   computeAnchoredTimelineZoom,
   computeTwoFingerMetrics,
 } from "@/lib/studio/gestures";
+import { computeClipEdgeTrim, type ClipTrimEdge } from "@/lib/studio/clipTrim";
 import { computeTimeline } from "@/lib/studio/templates";
 import {
   REORDER_LONG_PRESS_MS,
@@ -17,7 +18,7 @@ import {
   dropIndicatorX,
   type ReorderableSegment,
 } from "@/lib/studio/timelineReorder";
-import type { SelectionTarget, StudioProject } from "@/lib/studio/types";
+import type { SelectionTarget, StudioClip, StudioProject } from "@/lib/studio/types";
 
 interface StudioTimelineProps {
   project: StudioProject;
@@ -35,6 +36,8 @@ interface StudioTimelineProps {
   onQuickBeatSnap?: () => void;
   /** Press-and-hold then drag a main-track section to a new index. */
   onReorderClip?: (clipId: string, toIndex: number) => void;
+  /** Drag left/right edges of a selected clip to trim (distinct from reorder). */
+  onTrimClip?: (clipId: string, patch: Pick<StudioClip, "trimStart" | "durationSec">) => void;
 }
 
 const LEFT_GUTTER = 48;
@@ -60,6 +63,7 @@ export function StudioTimeline({
   onFillNextEmptySlot,
   onQuickBeatSnap,
   onReorderClip,
+  onTrimClip,
 }: StudioTimelineProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
@@ -82,17 +86,35 @@ export function StudioTimeline({
     grabOffsetX: number;
     originLeftPx: number;
     widthPx: number;
+    heightPx: number;
     currentClientX: number;
+    currentClientY: number;
     dropIndex: number;
     armed: boolean;
+    label: string;
+  };
+  type TrimDragState = {
+    clipId: string;
+    edge: ClipTrimEdge;
+    pointerId: number;
+    startClientX: number;
+    originDurationSec: number;
+    originTrimStart: number;
   };
   const [reorderDrag, setReorderDrag] = useState<ReorderDragState | null>(null);
   const reorderDragRef = useRef<ReorderDragState | null>(null);
   reorderDragRef.current = reorderDrag;
+  const [trimDrag, setTrimDrag] = useState<TrimDragState | null>(null);
+  const trimDragRef = useRef<TrimDragState | null>(null);
+  trimDragRef.current = trimDrag;
   const longPressTimerRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
   const onReorderClipRef = useRef(onReorderClip);
   onReorderClipRef.current = onReorderClip;
+  const onTrimClipRef = useRef(onTrimClip);
+  onTrimClipRef.current = onTrimClip;
+  const projectRef = useRef(project);
+  projectRef.current = project;
 
   // Apply anchored scrollLeft immediately after zoomPxPerSec commits so the pinched timestamp stays locked
   useLayoutEffect(() => {
@@ -268,7 +290,8 @@ export function StudioTimeline({
     clipIndex: number,
     e: React.PointerEvent<HTMLElement>,
     originLeftPx: number,
-    widthPx: number
+    widthPx: number,
+    label: string
   ) => {
     if (!onReorderClip || project.clips.length < 2) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -280,6 +303,15 @@ export function StudioTimeline({
     const grabOffsetX = trackXFromClientX(e.clientX) - originLeftPx;
     const pointerId = e.pointerId;
     const targetEl = e.currentTarget;
+    const heightPx = Math.max(36, targetEl.getBoundingClientRect().height);
+    // Capture immediately so scroll/pinch can't steal the gesture before long-press arms.
+    try {
+      targetEl.setPointerCapture?.(pointerId);
+    } catch {
+      /* ignore */
+    }
+    targetEl.style.touchAction = "none";
+    if (scrollRef.current) scrollRef.current.style.touchAction = "none";
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTimerRef.current = null;
       scrubbingRef.current = false;
@@ -299,16 +331,14 @@ export function StudioTimeline({
         grabOffsetX,
         originLeftPx,
         widthPx,
+        heightPx,
         currentClientX: startClientX,
+        currentClientY: startClientY,
         dropIndex,
         armed: true,
+        label,
       };
       setReorderDrag(next);
-      try {
-        targetEl.setPointerCapture?.(pointerId);
-      } catch {
-        /* ignore */
-      }
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         try {
           navigator.vibrate?.(12);
@@ -327,9 +357,14 @@ export function StudioTimeline({
     if (pending) {
       const startX = Number(e.currentTarget.dataset.reorderStartX ?? e.clientX);
       const startY = Number(e.currentTarget.dataset.reorderStartY ?? e.clientY);
-      const moved =
-        Math.hypot(e.clientX - startX, e.clientY - startY) > REORDER_MOVE_CANCEL_PX;
-      if (moved) clearLongPressTimer();
+      // Only cancel arming on clear vertical scroll intent — allow horizontal
+      // pre-move so backward/forward drags aren't killed before lift.
+      const dx = Math.abs(e.clientX - startX);
+      const dy = Math.abs(e.clientY - startY);
+      if (dy > REORDER_MOVE_CANCEL_PX && dy > dx * 1.15) {
+        clearLongPressTimer();
+        if (scrollRef.current) scrollRef.current.style.touchAction = "";
+      }
       return;
     }
 
@@ -345,45 +380,162 @@ export function StudioTimeline({
     setReorderDrag({
       ...active,
       currentClientX: e.clientX,
+      currentClientY: e.clientY,
       dropIndex,
     });
 
     const scroller = scrollRef.current;
     if (scroller) {
       const rect = scroller.getBoundingClientRect();
-      const edge = 40;
-      if (e.clientX < rect.left + edge) scroller.scrollLeft -= 14;
-      else if (e.clientX > rect.right - edge) scroller.scrollLeft += 14;
+      const edge = 48;
+      // Scroll both directions so backward reorder can reach earlier clips.
+      if (e.clientX < rect.left + edge) scroller.scrollLeft -= 18;
+      else if (e.clientX > rect.right - edge) scroller.scrollLeft += 18;
     }
   };
 
   const endClipReorderDrag = (e: React.PointerEvent) => {
     clearLongPressTimer();
+    const targetEl = e.currentTarget as HTMLElement;
+    try {
+      targetEl.style.touchAction = "";
+      targetEl.releasePointerCapture?.(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (scrollRef.current) scrollRef.current.style.touchAction = "";
     const active = reorderDragRef.current;
     if (!active || e.pointerId !== active.pointerId) {
       return;
     }
-    const { clipId, fromIndex, dropIndex, armed } = active;
+    // Recompute drop from final finger X so backward drops aren't stale.
+    const finalDrop = dropIndexFromTrackXZoomed(
+      trackXFromClientX(e.clientX),
+      reorderableSegments,
+      active.clipId,
+      zoomRef.current
+    );
+    const { clipId, fromIndex, armed } = active;
     setReorderDrag(null);
-    try {
-      (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
-    } catch {
-      /* ignore */
-    }
     if (!armed) return;
     suppressClickRef.current = true;
     window.setTimeout(() => {
       suppressClickRef.current = false;
     }, 80);
-    if (dropIndex !== fromIndex) {
-      onReorderClipRef.current?.(clipId, dropIndex);
+    if (finalDrop !== fromIndex) {
+      onReorderClipRef.current?.(clipId, finalDrop);
     }
   };
 
   const handleClipSelectClick = (clipId: string, seekSec: number) => {
-    if (suppressClickRef.current || reorderDragRef.current) return;
+    if (suppressClickRef.current || reorderDragRef.current || trimDragRef.current) return;
     onSelect({ kind: "clip", id: clipId });
     onSeek(seekSec);
+  };
+
+  const beginClipEdgeTrim = (
+    clipId: string,
+    edge: ClipTrimEdge,
+    e: React.PointerEvent<HTMLElement>,
+    originDurationSec: number,
+    originTrimStart: number
+  ) => {
+    if (!onTrimClip) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    clearLongPressTimer();
+    if (reorderDragRef.current) setReorderDrag(null);
+    suppressClickRef.current = true;
+    const targetEl = e.currentTarget;
+    try {
+      targetEl.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    setTrimDrag({
+      clipId,
+      edge,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      originDurationSec,
+      originTrimStart,
+    });
+  };
+
+  const updateClipEdgeTrim = (e: React.PointerEvent<HTMLElement>) => {
+    const active = trimDragRef.current;
+    if (!active || e.pointerId !== active.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const clip = projectRef.current.clips.find((c) => c.id === active.clipId);
+    if (!clip) return;
+    const deltaPx = e.clientX - active.startClientX;
+    const deltaSec = deltaPx / Math.max(1, zoomRef.current);
+    const patch = computeClipEdgeTrim(
+      { ...clip, trimStart: active.originTrimStart, durationSec: active.originDurationSec },
+      active.edge,
+      deltaSec,
+      active.originDurationSec
+    );
+    if (!patch) return;
+    onTrimClipRef.current?.(active.clipId, {
+      trimStart: patch.trimStart ?? active.originTrimStart,
+      durationSec: patch.durationSec,
+    });
+  };
+
+  const endClipEdgeTrim = (e: React.PointerEvent<HTMLElement>) => {
+    const active = trimDragRef.current;
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (!active || e.pointerId !== active.pointerId) return;
+    setTrimDrag(null);
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 80);
+  };
+
+  const renderTrimHandles = (
+    clipId: string,
+    isSelected: boolean,
+    durationSec: number,
+    trimStart: number
+  ) => {
+    if (!isSelected || !onTrimClip) return null;
+    return (
+      <>
+        <span
+          data-trim-handle="left"
+          role="slider"
+          aria-label="Trim clip start"
+          title="Drag to trim start"
+          onPointerDown={(e) => beginClipEdgeTrim(clipId, "left", e, durationSec, trimStart)}
+          onPointerMove={updateClipEdgeTrim}
+          onPointerUp={endClipEdgeTrim}
+          onPointerCancel={endClipEdgeTrim}
+          className="absolute left-0 top-0 z-20 h-full w-3 -translate-x-1/2 cursor-ew-resize touch-none"
+        >
+          <span className="absolute inset-y-1 left-1/2 w-1 -translate-x-1/2 rounded-full bg-[#1e3a5f] shadow-sm" />
+        </span>
+        <span
+          data-trim-handle="right"
+          role="slider"
+          aria-label="Trim clip end"
+          title="Drag to trim end"
+          onPointerDown={(e) => beginClipEdgeTrim(clipId, "right", e, durationSec, trimStart)}
+          onPointerMove={updateClipEdgeTrim}
+          onPointerUp={endClipEdgeTrim}
+          onPointerCancel={endClipEdgeTrim}
+          className="absolute right-0 top-0 z-20 h-full w-3 translate-x-1/2 cursor-ew-resize touch-none"
+        >
+          <span className="absolute inset-y-1 left-1/2 w-1 -translate-x-1/2 rounded-full bg-[#1e3a5f] shadow-sm" />
+        </span>
+      </>
+    );
   };
 
   const timeFromClientX = (clientX: number): number => {
@@ -683,7 +835,8 @@ export function StudioTimeline({
                                   seg.clipIndex,
                                   e,
                                   left,
-                                  Math.max(44, width - 2)
+                                  Math.max(44, width - 2),
+                                  clip.slotLabel || clip.name
                                 )
                               }
                               onPointerMove={updateClipReorderDrag}
@@ -707,8 +860,8 @@ export function StudioTimeline({
                                 }
                               }}
                               className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 rounded-lg border-2 border-dashed px-2 text-left overflow-hidden transition touch-manipulation ${
-                                reorderDrag?.clipId === clip.id
-                                  ? "z-30 border-[#7c3aed] bg-[#ede9fe] shadow-lg opacity-90"
+                                reorderDrag?.clipId === clip.id && reorderDrag.armed
+                                  ? "z-20 border-[#a5b4fc] bg-[#e0e7ff]/70 opacity-40"
                                   : isDragTarget
                                   ? "border-[#ec4899] bg-[#fdf2f8] ring-2 ring-[#ec4899]/40"
                                   : isSel
@@ -718,14 +871,6 @@ export function StudioTimeline({
                               style={{
                                 left,
                                 width: Math.max(44, width - 2),
-                                transform:
-                                  reorderDrag?.clipId === clip.id
-                                    ? `translateX(${
-                                        trackXFromClientX(reorderDrag.currentClientX) -
-                                        reorderDrag.grabOffsetX -
-                                        left
-                                      }px)`
-                                    : undefined,
                               }}
                               title={`Empty slot ${seg.clipIndex + 1}: ${clip.slotLabel || clip.name} — tap to fill, press & hold to reorder`}
                             >
@@ -763,6 +908,19 @@ export function StudioTimeline({
                               clipEffects.length + (project.branding.showShimmer ? 1 : 0);
 
                             return (
+                            <div
+                              className={`absolute top-1.5 bottom-1.5 ${
+                                reorderDrag?.clipId === clip.id || trimDrag?.clipId === clip.id
+                                  ? "z-30"
+                                  : isSel
+                                    ? "z-20"
+                                    : "z-10"
+                              }`}
+                              style={{
+                                left,
+                                width: Math.max(28, width - 2),
+                              }}
+                            >
                             <button
                               type="button"
                               data-timeline-clip={clip.id}
@@ -774,18 +932,20 @@ export function StudioTimeline({
                               }
                               title={
                                 badgeSummaryParts.length > 0
-                                  ? `${clip.name} · ${badgeSummaryParts.join(" · ")} · press & hold to reorder`
-                                  : `${clip.name} · press & hold to reorder`
+                                  ? `${clip.name} · ${badgeSummaryParts.join(" · ")} · drag edges to trim · press & hold to reorder`
+                                  : `${clip.name} · drag edges to trim · press & hold to reorder`
                               }
-                              onPointerDown={(e) =>
+                              onPointerDown={(e) => {
+                                if (trimDragRef.current) return;
                                 beginClipReorderPress(
                                   clip.id,
                                   seg.clipIndex,
                                   e,
                                   left,
-                                  Math.max(28, width - 2)
-                                )
-                              }
+                                  Math.max(28, width - 2),
+                                  clip.slotLabel || clip.name
+                                );
+                              }}
                               onPointerMove={updateClipReorderDrag}
                               onPointerUp={endClipReorderDrag}
                               onPointerCancel={endClipReorderDrag}
@@ -806,27 +966,15 @@ export function StudioTimeline({
                                   onDropFilesOnSlot(clip.id, e.dataTransfer.files);
                                 }
                               }}
-                              className={`absolute top-1.5 bottom-1.5 flex items-center gap-1.5 rounded-lg border px-1.5 text-left overflow-hidden transition touch-manipulation ${
-                                reorderDrag?.clipId === clip.id
-                                  ? "z-30 border-[#1e3a5f] bg-[#d6e7ff] shadow-lg ring-2 ring-[#6366f1]/50"
+                              className={`flex h-full w-full items-center gap-1.5 rounded-lg border px-1.5 text-left overflow-hidden transition touch-manipulation ${
+                                reorderDrag?.clipId === clip.id && reorderDrag.armed
+                                  ? "border-dashed border-[#a5b4fc] bg-[#e0e7ff]/70 opacity-40"
                                   : isDragTarget
                                   ? "border-[#ec4899] bg-[#fdf2f8] ring-2 ring-[#ec4899]/40"
                                   : isSel
                                     ? "border-[#1e3a5f] bg-[#d6e7ff] ring-2 ring-[#1e3a5f]/35"
                                     : "border-[#b9d3f5] bg-[#e8f2ff] hover:border-[#7daae6]"
                               }`}
-                              style={{
-                                left,
-                                width: Math.max(28, width - 2),
-                                transform:
-                                  reorderDrag?.clipId === clip.id
-                                    ? `translateX(${
-                                        trackXFromClientX(reorderDrag.currentClientX) -
-                                        reorderDrag.grabOffsetX -
-                                        left
-                                      }px)`
-                                    : undefined,
-                              }}
                             >
                               {clip.kind === "image" && clip.objectUrl && (
                                 // eslint-disable-next-line @next/next/no-img-element
@@ -874,6 +1022,13 @@ export function StudioTimeline({
                                 </div>
                               </div>
                             </button>
+                            {renderTrimHandles(
+                              clip.id,
+                              isSel,
+                              seg.durationSec,
+                              clip.trimStart || 0
+                            )}
+                            </div>
                             );
                           })()}
 
@@ -934,6 +1089,28 @@ export function StudioTimeline({
                     )}
                   </>
                 )}
+
+            {/* Lifted reorder ghost — fixed so it can move freely backward & forward */}
+            {reorderDrag?.armed && (
+              <div
+                data-reorder-lift-ghost="true"
+                className="pointer-events-none fixed z-[80] flex items-center gap-1.5 rounded-xl border-2 border-[#4f46e5] bg-[#eef2ff] px-2 shadow-[0_12px_28px_rgba(79,70,229,0.35)] transition-transform duration-150 ease-out"
+                style={{
+                  left: reorderDrag.currentClientX - Math.min(reorderDrag.grabOffsetX, reorderDrag.widthPx * 0.45),
+                  top: reorderDrag.currentClientY - reorderDrag.heightPx * 0.55,
+                  width: reorderDrag.widthPx,
+                  height: reorderDrag.heightPx,
+                  transform: "translateY(-10px) scale(1.06) rotate(-1.5deg)",
+                }}
+              >
+                <span className="truncate text-[11px] font-bold text-[#312e81]">
+                  {reorderDrag.label}
+                </span>
+                <span className="ml-auto shrink-0 rounded-full bg-[#4f46e5] px-1.5 py-0.5 text-[9px] font-bold text-[#ffffff]">
+                  Move
+                </span>
+              </div>
+            )}
               </div>
             </div>
 

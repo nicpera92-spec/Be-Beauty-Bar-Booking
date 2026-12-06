@@ -4,7 +4,8 @@
  */
 
 export const TIMELINE_MIN_ZOOM = 24;
-export const TIMELINE_MAX_ZOOM = 200;
+/** Pinch/button zoom ceiling (px per second). High enough for frame-level trimming. */
+export const TIMELINE_MAX_ZOOM = 960;
 
 export const CARDINAL_ANGLES = [0, 90, -90, 180] as const;
 

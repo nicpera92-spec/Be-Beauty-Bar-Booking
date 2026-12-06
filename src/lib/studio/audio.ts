@@ -125,8 +125,12 @@ export function reverseFloat32SamplesInPlace(samples: Float32Array): Float32Arra
   return samples;
 }
 
-function createReversedClipAudioSlice(
-  ctx: OfflineAudioContext,
+/**
+ * Builds a reversed slice of `decoded` audio covering [offsetSec, offsetSec+durSec).
+ * Used for reversed clip audio in export (and preview helpers).
+ */
+export function createReversedClipAudioSlice(
+  ctx: { createBuffer: OfflineAudioContext["createBuffer"] },
   decoded: AudioBuffer,
   offsetSec: number,
   durSec: number
@@ -135,17 +139,30 @@ function createReversedClipAudioSlice(
   const startSample = Math.max(0, Math.min(decoded.length - 1, Math.floor(offsetSec * sr)));
   const frameCount = Math.max(
     1,
-    Math.min(decoded.length - startSample, Math.ceil(durSec * sr))
+    Math.min(decoded.length - startSample, Math.max(1, Math.ceil(Math.max(0.01, durSec) * sr)))
   );
   const reversedBuf = ctx.createBuffer(decoded.numberOfChannels, frameCount, sr);
   for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
     const src = decoded.getChannelData(ch);
     const dst = reversedBuf.getChannelData(ch);
     for (let i = 0; i < frameCount; i++) {
-      dst[i] = src[startSample + frameCount - 1 - i];
+      dst[i] = src[startSample + frameCount - 1 - i] ?? 0;
     }
   }
   return reversedBuf;
+}
+
+/** Source-range helpers shared by export + preview for reversed clip audio. */
+export function getClipAudioSourceWindow(
+  clip: Pick<StudioClip, "trimStart" | "speed" | "sourceDuration">,
+  segDurationSec: number,
+  decodedDurationSec: number
+): { offsetSec: number; durSec: number } {
+  const spd = Math.max(0.25, Math.min(4, clip.speed ?? 1));
+  const offset = Math.max(0, Math.min(Math.max(0, decodedDurationSec - 0.05), clip.trimStart || 0));
+  const availSource = Math.max(0.05, decodedDurationSec - offset);
+  const dur = Math.min(Math.max(0.05, segDurationSec) * spd, availSource);
+  return { offsetSec: offset, durSec: dur };
 }
 
 /**
@@ -269,20 +286,26 @@ export async function buildMixedAudioBuffer(
       try {
         const decoded = await decodeAudioBlob(clip.blob);
         const spd = Math.max(0.25, Math.min(4, clip.speed ?? 1));
-        const offset = Math.max(0, Math.min(decoded.duration - 0.1, clip.trimStart || 0));
-        const availSource = Math.max(0.05, decoded.duration - offset);
-        const dur = Math.min(seg.durationSec * spd, availSource);
+        const { offsetSec: offset, durSec: dur } = getClipAudioSourceWindow(
+          clip,
+          seg.durationSec,
+          decoded.duration
+        );
         const src = offline.createBufferSource();
-        src.playbackRate.value = spd;
         const gain = offline.createGain();
         gain.gain.setValueAtTime(clipVol, seg.startSec);
         src.connect(gain);
         gain.connect(offline.destination);
         if (clip.reversed) {
-          src.buffer = createReversedClipAudioSlice(offline, decoded, offset, dur);
-          src.start(seg.startSec, 0, dur);
+          // Pre-reverse the exact source window, then play at clip speed so
+          // timeline duration stays seg.durationSec (wall = dur / spd).
+          const reversed = createReversedClipAudioSlice(offline, decoded, offset, dur);
+          src.buffer = reversed;
+          src.playbackRate.value = spd;
+          src.start(seg.startSec, 0, Math.min(dur, reversed.duration));
         } else {
           src.buffer = decoded;
+          src.playbackRate.value = spd;
           src.start(seg.startSec, offset, dur);
         }
         attachedSources++;

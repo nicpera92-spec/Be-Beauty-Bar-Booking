@@ -43,6 +43,17 @@ assert.equal(dropIndexFromTrackXZoomed(400, segs, "a", zoom), 3);
 // Finger at start while dragging D → index 0
 assert.equal(dropIndexFromTrackXZoomed(10, segs, "d", zoom), 0);
 
+// Backward: drag C left before B (finger over A's right / B's left mid)
+assert.equal(dropIndexFromTrackXZoomed(140, segs, "c", zoom), 1);
+const movedBack = reorderClipsById(clips, "c", 1);
+assert.deepEqual(
+  movedBack?.map((c) => c.id),
+  ["a", "c", "b", "d"]
+);
+
+// Backward to start: drag D all the way left
+assert.equal(dropIndexFromTrackXZoomed(20, segs, "d", zoom), 0);
+
 assert.ok(dropIndicatorX(segs, 0, "a", zoom) === 2 * zoom || dropIndicatorX(segs, 0, "a", zoom) === 100);
 assert.equal(dropIndicatorX(segs, 0, "a", zoom), 2 * zoom); // first other (b) start
 

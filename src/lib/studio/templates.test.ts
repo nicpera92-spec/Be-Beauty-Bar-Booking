@@ -16,6 +16,7 @@ import {
   getTemplateTotalDuration,
   interpolateClipKeyframes,
   resolveTargetDuration,
+  insertFreezeFrameAtTime,
   splitClipAtTime,
 } from "./templates";
 import { computeBrandCardAnchor, computeLogoRect } from "./renderer";
@@ -730,6 +731,32 @@ assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher 
   assert.deepEqual(Array.from(samples).map((v) => Number(v.toFixed(1))), [0.5, 0.4, 0.3, 0.2, 0.1]);
 }
 
+// 27b. Freeze inserts a short still at playhead — does NOT duplicate the whole clip
+{
+  const src = {
+    ...createDefaultProject(),
+    useManualTimeline: true,
+    branding: { ...createDefaultProject().branding, showOutroCard: false },
+    clips: [{ ...makeClip("fz1", "video", 8), durationSec: 6, trimStart: 0 }],
+  };
+  const still: StudioClip = {
+    ...makeClip("freeze-still", "image", 0),
+    id: "freeze-still",
+    durationSec: 2,
+    name: "Freeze 2.0s",
+  };
+  const frozen = insertFreezeFrameAtTime(src, 2, still);
+  assert.ok(frozen, "freeze at mid-clip should succeed");
+  assert.equal(frozen!.freezeClipId, "freeze-still");
+  assert.equal(frozen!.project.clips.length, 3, "left + freeze still + right");
+  assert.equal(frozen!.project.clips[1].id, "freeze-still");
+  assert.equal(frozen!.project.clips[1].kind, "image");
+  assert.ok(Math.abs((frozen!.project.clips[1].durationSec ?? 0) - 2) < 0.05);
+  assert.ok(Math.abs((frozen!.project.clips[0].durationSec ?? 0) - 2) < 0.05);
+  assert.ok(Math.abs((frozen!.project.clips[2].durationSec ?? 0) - 4) < 0.05);
+  assert.notEqual(frozen!.project.clips[2].id, "fz1"); // right half is a new id, not a full copy of source
+}
+
 // 28. Selection-scoped playback range, start time, stop-at-outPoint, loop, and full-project override
 {
   const p = createDefaultProject();
@@ -763,11 +790,14 @@ assert.ok(longQr && longQr.size > shortQr.size, "Longer URL should use a higher 
   assert.equal(endStep.shouldPause, true);
   assert.equal(endStep.nextTime, clip2Range.endSec);
 
-  // Looping scoped playback wraps back to inPoint
+  // Looping scoped playback wraps back to inPoint and keeps overshoot (continuous loop)
   const loopStep = advancePlaybackTime(clip2Range.endSec - 0.02, 0.05, clip2Range, true);
   assert.equal(loopStep.shouldPause, false);
   assert.equal(loopStep.looped, true);
-  assert.equal(loopStep.nextTime, clip2Range.startSec);
+  assert.ok(
+    Math.abs(loopStep.nextTime - (clip2Range.startSec + 0.03)) < 0.0001,
+    `expected continuous wrap with overshoot, got ${loopStep.nextTime}`
+  );
 
   // Outro selection scopes playback to the outro segment when present
   const withOutro = {

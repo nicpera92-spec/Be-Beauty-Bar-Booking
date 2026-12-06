@@ -1437,6 +1437,113 @@ export function splitClipAtTime(
   };
 }
 
+export type FreezeFrameInsertResult = {
+  project: StudioProject;
+  freezeClipId: string;
+  seekSec: number;
+};
+
+/**
+ * CapCut-style freeze: split the clip under `timeSec` and insert a still-frame clip
+ * at the playhead so preview/export hold that frame for `freezeClip.durationSec`.
+ */
+export function insertFreezeFrameAtTime(
+  project: StudioProject,
+  timeSec: number,
+  freezeClip: StudioClip
+): FreezeFrameInsertResult | null {
+  const tl = computeTimeline(project);
+  const t = Math.max(0, Math.min(tl.totalDurationSec, timeSec));
+  const seg = tl.segments.find(
+    (s) => s.kind === "clip" && t >= s.startSec - 0.001 && t <= s.endSec + 0.001
+  );
+  if (!seg || seg.kind !== "clip") return null;
+
+  const targetClip = project.clips[seg.clipIndex];
+  if (!targetClip || targetClip.isPlaceholder) return null;
+
+  const segDurByClipIndex = new Map<number, number>();
+  for (const s of tl.segments) {
+    if (s.kind === "clip") segDurByClipIndex.set(s.clipIndex, s.durationSec);
+  }
+
+  const freezeDur = Math.max(0.4, freezeClip.durationSec ?? 2);
+  const clampedTime = Math.max(seg.startSec, Math.min(seg.endSec, t));
+  const firstDur = Number((clampedTime - seg.startSec).toFixed(3));
+  const secondDur = Number((seg.endSec - clampedTime).toFixed(3));
+  const speed = Math.max(0.25, Math.min(4, targetClip.speed ?? 1));
+  const freezeClipId = freezeClip.id;
+
+  const freezeStill: StudioClip = {
+    ...freezeClip,
+    id: freezeClipId,
+    durationSec: freezeDur,
+    trimStart: 0,
+    speed: 1,
+    speedCurve: "normal",
+    reversed: false,
+    muted: true,
+    transitionIn: firstDur >= 0.2 ? "none" : targetClip.transitionIn,
+    transitionDurationSec: firstDur >= 0.2 ? 0 : targetClip.transitionDurationSec,
+    isPlaceholder: false,
+  };
+
+  const nextClips: StudioClip[] = [];
+  project.clips.forEach((c, idx) => {
+    if (idx !== seg.clipIndex) {
+      nextClips.push({
+        ...c,
+        durationSec: c.durationSec ?? Number((segDurByClipIndex.get(idx) ?? 3).toFixed(2)),
+      });
+      return;
+    }
+
+    if (firstDur >= 0.2) {
+      nextClips.push({
+        ...targetClip,
+        durationSec: firstDur,
+      });
+    }
+
+    nextClips.push(freezeStill);
+
+    if (secondDur >= 0.2) {
+      const secondTrimStart =
+        targetClip.kind === "video"
+          ? Math.min(
+              Math.max(0, targetClip.sourceDuration - 0.05),
+              (targetClip.trimStart || 0) + Math.max(0, firstDur) * speed
+            )
+          : 0;
+      nextClips.push({
+        ...targetClip,
+        id: `${targetClip.id}-after-${Date.now().toString(36).slice(-4)}`,
+        name: `${targetClip.name.replace(/ \(pt 2\)$/, "")} (pt 2)`,
+        durationSec: secondDur,
+        trimStart: Number(secondTrimStart.toFixed(3)),
+        transitionIn: "none",
+        transitionDurationSec: 0,
+        keyframes: undefined,
+      });
+    }
+    // Never duplicate the whole source clip. If the playhead is at the very start
+    // with no meaningful tail, the freeze still alone replaces that moment.
+  });
+
+  const seekSec = firstDur >= 0.2 ? Number((seg.startSec + firstDur).toFixed(3)) : seg.startSec;
+
+  return {
+    freezeClipId,
+    seekSec,
+    project: {
+      ...project,
+      useManualTimeline: true,
+      clips: nextClips,
+      updatedAt: Date.now(),
+    },
+  };
+}
+
 /**
  * Computes source cover-crop rectangle so any aspect ratio fills targetW x targetH cleanly.
  * Optional focalX/focalY (0..1) centers the crop on the subject (face, nails, lashes) safely clamped inside bounds.

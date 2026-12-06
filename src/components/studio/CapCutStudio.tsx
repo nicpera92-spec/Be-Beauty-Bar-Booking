@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { extractAudioFromVideoClip } from "@/lib/studio/audio";
 import { AUTO_EDIT_VIBES, buildAutoEditProject, getAutoEditVibe } from "@/lib/studio/autoEdit";
@@ -77,13 +78,19 @@ import {
   applyTemplateTimeline,
   buildCustomTemplatePresetFromProject,
   clearTemplateSlot,
+  computeClipSourceVideoTime,
   computeTimeline,
   createDefaultProject,
   getDimensionsForAspect,
   getTemplateTotalDuration,
+  insertFreezeFrameAtTime,
   splitClipAtTime,
 } from "@/lib/studio/templates";
 import { reorderClipsById } from "@/lib/studio/timelineReorder";
+import {
+  applySectionEditAction,
+  buildSelectedSectionEdits,
+} from "@/lib/studio/sectionEdits";
 import type {
   AspectRatio,
   AutoEditVibeId,
@@ -1328,50 +1335,109 @@ export function CapCutStudio({
   }, [project, currentTime, updateProject, showToast]);
 
   const handleFreezeFrame = useCallback(async () => {
-    const blob = await canvasHandleRef.current?.captureCurrentFrameBlob();
-    if (!blob) {
-      showToast("error", "Could not capture freeze frame.");
+    // Prefer the selected clip; clamp playhead into that section so Freeze never
+    // duplicates the whole clip — it splits at the playhead and inserts a still.
+    const selectedClip =
+      selection.kind === "clip"
+        ? project.clips.find((c) => c.id === selection.id && !c.isPlaceholder) ?? null
+        : null;
+    const tl = timeline;
+    let freezeAt = currentTime;
+    let targetClip = selectedClip;
+
+    if (selectedClip) {
+      const idx = project.clips.findIndex((c) => c.id === selectedClip.id);
+      const seg = tl.segments.find((s) => s.kind === "clip" && s.clipIndex === idx);
+      if (seg) {
+        if (freezeAt < seg.startSec || freezeAt > seg.endSec) {
+          freezeAt = Math.min(seg.endSec - 0.01, seg.startSec + Math.min(0.35, seg.durationSec * 0.4));
+        }
+      }
+    } else {
+      const seg = tl.segments.find(
+        (s) => s.kind === "clip" && freezeAt >= s.startSec && freezeAt <= s.endSec
+      );
+      if (seg && seg.kind === "clip") {
+        targetClip = project.clips[seg.clipIndex] ?? null;
+        if (targetClip?.isPlaceholder) targetClip = null;
+      }
+    }
+
+    if (!targetClip) {
+      showToast("info", "Select a clip (or move the playhead onto one) to freeze a frame.");
       return;
     }
+
+    const idx = project.clips.findIndex((c) => c.id === targetClip!.id);
+    const seg = tl.segments.find((s) => s.kind === "clip" && s.clipIndex === idx);
+    if (!seg || seg.kind !== "clip") {
+      showToast("error", "Could not find that clip on the timeline.");
+      return;
+    }
+
+    const localTime = Math.max(0, Math.min(seg.durationSec, freezeAt - seg.startSec));
+    const sourceTime =
+      targetClip.kind === "video"
+        ? computeClipSourceVideoTime(targetClip, localTime, seg.durationSec)
+        : 0;
+
+    let blob: Blob | null = null;
+    if (targetClip.kind === "image" && targetClip.blob && targetClip.blob.size > 0) {
+      blob = targetClip.blob;
+    } else {
+      blob =
+        (await canvasHandleRef.current?.captureClipFrameBlob(targetClip.id, sourceTime)) ??
+        (await canvasHandleRef.current?.captureCurrentFrameBlob()) ??
+        null;
+    }
+    if (!blob) {
+      showToast("error", "Could not capture freeze frame from the playhead.");
+      return;
+    }
+
     const url = URL.createObjectURL(blob);
     const [w, h] = getDimensionsForAspect(project.aspectRatio ?? "9:16", "1080p");
+    const freezeId = `freeze-${Date.now().toString(36)}`;
     const freezeClip: StudioClip = {
-      id: `freeze-${Date.now().toString(36)}`,
+      id: freezeId,
       kind: "image",
-      name: `Freeze ${currentTime.toFixed(1)}s`,
-      mimeType: "image/png",
+      name: `Freeze ${freezeAt.toFixed(1)}s`,
+      mimeType: blob.type || "image/png",
       blob,
       objectUrl: url,
-      width: w,
-      height: h,
+      width: targetClip.width || w,
+      height: targetClip.height || h,
       sourceDuration: 0,
       trimStart: 0,
       durationSec: 2,
       motion: "static",
       transitionIn: "none",
+      muted: true,
     };
-    updateProject((prev) => {
-      const tl = computeTimeline(prev);
-      const segIdx = tl.segments.findIndex(
-        (s) => s.kind === "clip" && currentTime >= s.startSec && currentTime <= s.endSec
-      );
-      const insertAt =
-        segIdx >= 0 && tl.segments[segIdx].kind === "clip"
-          ? (tl.segments[segIdx] as Extract<typeof tl.segments[number], { kind: "clip" }>)
-              .clipIndex + 1
-          : prev.clips.length;
-      const nextClips = [...prev.clips];
-      nextClips.splice(insertAt, 0, freezeClip);
-      return {
-        ...prev,
-        useManualTimeline: true,
-        clips: nextClips,
-        updatedAt: Date.now(),
-      };
+
+    const result = insertFreezeFrameAtTime(project, freezeAt, freezeClip);
+    if (!result) {
+      URL.revokeObjectURL(url);
+      showToast("error", "Freeze needs the playhead on a filled clip section.");
+      return;
+    }
+
+    flushSync(() => {
+      updateProject(() => result.project);
     });
-    setSelection({ kind: "clip", id: freezeClip.id });
-    showToast("ok", "Freeze frame (2.0s still) inserted on timeline!");
-  }, [currentTime, project.aspectRatio, updateProject, showToast]);
+    setSelection({ kind: "clip", id: result.freezeClipId });
+    setCurrentTime(result.seekSec);
+    setIsPlaying(false);
+    showToast("ok", "Freeze frame (2.0s still) inserted at playhead.");
+  }, [
+    currentTime,
+    project,
+    selection,
+    timeline,
+    project.aspectRatio,
+    updateProject,
+    showToast,
+  ]);
 
   const handleExtractClipAudio = async (clip: StudioClip) => {
     try {
@@ -1445,8 +1511,13 @@ export function CapCutStudio({
           triggerEditAutoPreview();
           return;
         }
+        // Combo (in+out together): preview the whole section.
+        if (patch.animIn !== undefined && patch.animOut !== undefined) {
+          triggerEditAutoPreview({ startSec: seg.startSec, endSec: seg.endSec });
+          return;
+        }
         // Anim In: play the opening beat of the clip so the entrance is visible.
-        if (patch.animIn !== undefined) {
+        if (patch.animIn !== undefined || patch.animDurationSec !== undefined) {
           const windowSec = Math.min(1.5, Math.max(0.7, seg.durationSec * 0.45));
           triggerEditAutoPreview({
             startSec: seg.startSec,
@@ -1505,12 +1576,60 @@ export function CapCutStudio({
 
   const handleReorderClip = (clipId: string, toIndex: number) => {
     updateProject((prev) => {
-      const nextClips = reorderClipsById(prev.clips, clipId, toIndex);
+      const tl = computeTimeline(prev);
+      const durById = new Map<string, number>();
+      for (const seg of tl.segments) {
+        if (seg.kind === "clip") {
+          const c = prev.clips[seg.clipIndex];
+          if (c) durById.set(c.id, seg.durationSec);
+        }
+      }
+      const materialized = prev.clips.map((c) => ({
+        ...c,
+        durationSec: c.durationSec ?? durById.get(c.id) ?? 3,
+      }));
+      const nextClips = reorderClipsById(materialized, clipId, toIndex);
       if (!nextClips) return prev;
-      return { ...prev, clips: nextClips, updatedAt: Date.now() };
+      return {
+        ...prev,
+        useManualTimeline: true,
+        clips: nextClips,
+        updatedAt: Date.now(),
+      };
     });
     showToast("ok", "Clip moved on the timeline.");
   };
+
+  const handleTrimClip = useCallback(
+    (clipId: string, patch: Pick<StudioClip, "trimStart" | "durationSec">) => {
+      updateProject((prev) => ({
+        ...prev,
+        useManualTimeline: true,
+        clips: prev.clips.map((c) =>
+          c.id === clipId
+            ? {
+                ...c,
+                trimStart: patch.trimStart ?? c.trimStart,
+                durationSec: patch.durationSec ?? c.durationSec,
+              }
+            : c
+        ),
+        updatedAt: Date.now(),
+      }));
+    },
+    [updateProject]
+  );
+
+  const handleSectionEditRemove = useCallback(
+    (clipId: string, editId: string) => {
+      updateProject((prev) => {
+        const next = applySectionEditAction(prev, clipId, editId, "remove");
+        return next ?? prev;
+      });
+      showToast("info", "Removed edit from section.");
+    },
+    [updateProject, showToast]
+  );
 
   const handleDeleteClip = (clipId: string) => {
     updateProject((prev) => ({
@@ -4984,8 +5103,16 @@ export function CapCutStudio({
           aria-pressed={Boolean(selectedRealClip.reversed)}
           onClick={() => {
             const nextRev = !selectedRealClip.reversed;
-            handleUpdateClip(selectedRealClip.id, { reversed: nextRev });
-            showToast("ok", nextRev ? "Reversed clip playback (preview & export)." : "Restored forward clip playback.");
+            // Commit reversed flag before auto-preview so seek-stepping sees it immediately.
+            flushSync(() => {
+              handleUpdateClip(selectedRealClip.id, { reversed: nextRev });
+            });
+            showToast(
+              "ok",
+              nextRev
+                ? "Reversed section playback (preview & export, video + audio)."
+                : "Restored forward section playback."
+            );
           }}
           title={selectedRealClip.reversed ? "Turn off reverse playback" : "Reverse clip playback"}
           aria-label="Toggle reverse clip"
@@ -5099,6 +5226,72 @@ export function CapCutStudio({
   ) : null;
 
   const selectionActionBar = outroSelectionActionBar ?? clipSelectionActionBar;
+
+  const selectedSectionEditItems = selectedRealClip
+    ? buildSelectedSectionEdits(project, timeline, selection)
+    : [];
+
+  const sectionEditsBar =
+    selectedRealClip && selectedSectionEditItems.length > 0 ? (
+      <div
+        data-section-edits-bar="true"
+        className="flex shrink-0 flex-col gap-1 border-t border-[#e2e7f4] bg-[#f8fafc] px-2 py-1.5"
+      >
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748b]">
+            Edits on section
+          </span>
+          <span className="truncate text-[10px] font-semibold text-[#4338ca]">
+            {selectedRealClip.slotLabel || selectedRealClip.name}
+          </span>
+          {selectedSectionEditItems.length > 1 && (
+            <button
+              type="button"
+              className="ml-auto rounded-full border border-[#cbd5e1] bg-[#ffffff] px-2 py-0.5 text-[10px] font-semibold text-[#475569] hover:bg-[#f1f5f9]"
+              onClick={() => {
+                for (const item of selectedSectionEditItems) {
+                  handleSectionEditRemove(selectedRealClip.id, item.id);
+                }
+              }}
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+        <div className="flex flex-nowrap items-center gap-1 overflow-x-auto pb-0.5">
+          {selectedSectionEditItems.map((item) => (
+            <span
+              key={item.id}
+              data-section-edit={item.id}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#c7d2fe] bg-[#ffffff] pl-2 pr-1 py-1 text-[11px] font-semibold text-[#312e81]"
+            >
+              <span className="max-w-[160px] truncate" title={item.detail ? `${item.label} (${item.detail})` : item.label}>
+                {item.label}
+                {item.detail ? ` · ${item.detail}` : ""}
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove ${item.label}`}
+                title={`Remove ${item.label}`}
+                onClick={() => handleSectionEditRemove(selectedRealClip.id, item.id)}
+                className="inline-flex h-5 w-5 items-center justify-center rounded-md text-[#be123c] hover:bg-[#fff1f2]"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      </div>
+    ) : selectedRealClip ? (
+      <div
+        data-section-edits-bar="true"
+        data-section-edits-empty="true"
+        className="flex shrink-0 items-center gap-2 border-t border-[#e2e7f4] bg-[#f8fafc] px-2 py-1 text-[10px] text-[#64748b]"
+      >
+        <span className="font-bold uppercase tracking-wider">Edits on section</span>
+        <span>No filter, effects, reverse, speed, or transform on this clip yet.</span>
+      </div>
+    ) : null;
 
   return (
     <div className="studio-bright-theme fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#f4f7fc] text-[#16233b] select-none">
@@ -5591,29 +5784,33 @@ export function CapCutStudio({
           {selectionActionBar}
 
           {/* Bottom Full-Width Multi-Track Timeline */}
-          <div className="h-[212px] shrink-0">
-            <StudioTimeline
-              project={project}
-              currentTime={currentTime}
-              selection={selection}
-              zoomPxPerSec={zoomPxPerSec}
-              onZoomChange={setZoomPxPerSec}
-              onSeek={(s) => {
-                setIsPlaying(false);
-                setCurrentTime(s);
-              }}
-              onSelect={handleSelectOnTimeline}
-              onSelectTransitionForClip={handleSelectTransitionForClip}
-              onAddMediaClick={() => {
-                pendingSlotIdRef.current = null;
-                mediaInputRef.current?.click();
-              }}
-              onFillSlotClick={handleFillSlotClick}
-              onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
-              onFillNextEmptySlot={handleFillNextEmptySlot}
-              onQuickBeatSnap={() => handleSnapToBeats()}
-              onReorderClip={handleReorderClip}
-            />
+          <div className="flex h-[248px] shrink-0 flex-col">
+            <div className="min-h-0 flex-1">
+              <StudioTimeline
+                project={project}
+                currentTime={currentTime}
+                selection={selection}
+                zoomPxPerSec={zoomPxPerSec}
+                onZoomChange={setZoomPxPerSec}
+                onSeek={(s) => {
+                  setIsPlaying(false);
+                  setCurrentTime(s);
+                }}
+                onSelect={handleSelectOnTimeline}
+                onSelectTransitionForClip={handleSelectTransitionForClip}
+                onAddMediaClick={() => {
+                  pendingSlotIdRef.current = null;
+                  mediaInputRef.current?.click();
+                }}
+                onFillSlotClick={handleFillSlotClick}
+                onDropFilesOnSlot={(clipId, files) => void handleAddMediaFiles(files, clipId)}
+                onFillNextEmptySlot={handleFillNextEmptySlot}
+                onQuickBeatSnap={() => handleSnapToBeats()}
+                onReorderClip={handleReorderClip}
+                onTrimClip={handleTrimClip}
+              />
+            </div>
+            {sectionEditsBar}
           </div>
         </div>
       ) : (
@@ -5842,6 +6039,7 @@ export function CapCutStudio({
                 onFillNextEmptySlot={handleFillNextEmptySlot}
                 onQuickBeatSnap={() => handleSnapToBeats()}
                 onReorderClip={handleReorderClip}
+                onTrimClip={handleTrimClip}
               />
             );
 
@@ -5855,6 +6053,7 @@ export function CapCutStudio({
                   >
                     {mobileTimelineEl}
                   </div>
+                  {sectionEditsBar}
                 </div>
               );
             }
@@ -5870,6 +6069,7 @@ export function CapCutStudio({
                   >
                     {mobileTimelineEl}
                   </div>
+                  {sectionEditsBar}
                   <div
                     data-pinned-drawer="true"
                     className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[#ffffff]"

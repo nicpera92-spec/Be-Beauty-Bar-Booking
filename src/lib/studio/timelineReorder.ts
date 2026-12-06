@@ -29,8 +29,8 @@ export function reorderClipsById<T extends { id: string }>(
 
 /**
  * Track-local X (px, content coords including scroll) → destination clip index.
- * Counts how many *other* clip midpoints sit left of the finger, which is the
- * insert index after the dragged clip is removed — equal to the final index.
+ * Works in both directions: finger left of other midpoints inserts earlier
+ * (backward reorder); finger right inserts later (forward reorder).
  */
 export function dropIndexFromTrackXZoomed(
   xInTrackPx: number,
@@ -42,9 +42,10 @@ export function dropIndexFromTrackXZoomed(
   const others = segments.filter((s) => s.clipId !== draggingClipId);
   if (others.length === 0) return 0;
 
+  const zoom = Math.max(1, zoomPxPerSec);
   let insertAmongOthers = others.length;
   for (let i = 0; i < others.length; i++) {
-    const midPx = ((others[i].startSec + others[i].endSec) / 2) * zoomPxPerSec;
+    const midPx = ((others[i].startSec + others[i].endSec) / 2) * zoom;
     if (xInTrackPx < midPx) {
       insertAmongOthers = i;
       break;
@@ -71,5 +72,6 @@ export function dropIndicatorX(
   return others[dropIndex].startSec * zoomPxPerSec;
 }
 
-export const REORDER_LONG_PRESS_MS = 380;
-export const REORDER_MOVE_CANCEL_PX = 12;
+export const REORDER_LONG_PRESS_MS = 320;
+/** Allow slight finger jitter / vertical drift before cancelling long-press arming. */
+export const REORDER_MOVE_CANCEL_PX = 18;

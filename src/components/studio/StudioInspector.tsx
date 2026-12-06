@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { EffectPreviewThumb } from "./EffectPreviewThumb";
 import { toggleColorGrade } from "@/lib/studio/effectStack";
 import { FOCAL_PRESET_POINTS } from "@/lib/studio/smartReframe";
@@ -82,6 +83,173 @@ export const ANIM_OUT_OPTIONS: { id: ClipAnimOut; label: string }[] = [
   { id: "slide-left", label: "Slide Left" },
   { id: "blur-out", label: "Blur Out" },
 ];
+
+/** CapCut-style combo presets (In + Out applied together). */
+export const ANIM_COMBO_OPTIONS: {
+  id: string;
+  label: string;
+  animIn: ClipAnimIn;
+  animOut: ClipAnimOut;
+}[] = [
+  { id: "none", label: "None", animIn: "none", animOut: "none" },
+  { id: "fade", label: "Fade", animIn: "fade-in", animOut: "fade-out" },
+  { id: "zoom", label: "Subtle Zoom", animIn: "zoom-in", animOut: "zoom-out" },
+  { id: "slide", label: "Simple Slide", animIn: "slide-left", animOut: "slide-left" },
+  { id: "pop-fade", label: "Pop + Fade", animIn: "pop", animOut: "fade-out" },
+  { id: "blur", label: "Blur", animIn: "blur-in", animOut: "blur-out" },
+];
+
+type AnimTab = "in" | "out" | "combo";
+
+function ClipAnimationsPanel({
+  clip,
+  onUpdateClip,
+}: {
+  clip: StudioClip;
+  onUpdateClip: (clipId: string, patch: Partial<StudioClip>, enableManual?: boolean) => void;
+}) {
+  const [tab, setTab] = useState<AnimTab>("in");
+  const durationSec = Math.max(0.1, Math.min(2.5, clip.animDurationSec ?? 0.5));
+  const maxDur = Math.max(0.5, Math.min(2.5, (clip.durationSec ?? 3) * 0.45));
+
+  const activeComboId = useMemo(() => {
+    const match = ANIM_COMBO_OPTIONS.find(
+      (c) =>
+        c.animIn === (clip.animIn ?? "none") && c.animOut === (clip.animOut ?? "none")
+    );
+    return match?.id ?? null;
+  }, [clip.animIn, clip.animOut]);
+
+  return (
+    <div className={CARD_CLS} data-clip-animations-panel="true">
+      <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
+        Animations
+      </div>
+      <div className="flex gap-1 rounded-lg bg-[#e8eef8] p-0.5" role="tablist" aria-label="Animation type">
+        {(
+          [
+            { id: "in", label: "In" },
+            { id: "out", label: "Out" },
+            { id: "combo", label: "Combo" },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            data-anim-tab={t.id}
+            onClick={() => setTab(t.id)}
+            className={`flex-1 rounded-md py-1.5 text-[11px] font-bold touch-manipulation transition ${
+              tab === t.id
+                ? "bg-[#1e3a5f] text-[#ffffff] shadow-2xs"
+                : "text-[#3b506e] hover:bg-[#ffffff]/70"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "in" && (
+        <div className="grid grid-cols-3 gap-1 sm:grid-cols-4" data-anim-in-grid="true">
+          {ANIM_IN_OPTIONS.map((a) => {
+            const active = (clip.animIn ?? "none") === a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                data-anim-in={a.id}
+                aria-pressed={active}
+                onClick={() => onUpdateClip(clip.id, { animIn: a.id })}
+                className={`rounded-lg px-1.5 py-2 text-[10px] font-semibold touch-manipulation transition ${
+                  active
+                    ? "bg-[#1e3a5f] text-[#ffffff] ring-2 ring-[#38bdf8] shadow-2xs"
+                    : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                }`}
+              >
+                {a.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {tab === "out" && (
+        <div className="grid grid-cols-3 gap-1 sm:grid-cols-4" data-anim-out-grid="true">
+          {ANIM_OUT_OPTIONS.map((a) => {
+            const active = (clip.animOut ?? "none") === a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                data-anim-out={a.id}
+                aria-pressed={active}
+                onClick={() => onUpdateClip(clip.id, { animOut: a.id })}
+                className={`rounded-lg px-1.5 py-2 text-[10px] font-semibold touch-manipulation transition ${
+                  active
+                    ? "bg-[#1e3a5f] text-[#ffffff] ring-2 ring-[#38bdf8] shadow-2xs"
+                    : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                }`}
+              >
+                {a.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {tab === "combo" && (
+        <div className="grid grid-cols-3 gap-1 sm:grid-cols-4" data-anim-combo-grid="true">
+          {ANIM_COMBO_OPTIONS.map((c) => {
+            const active = activeComboId === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                data-anim-combo={c.id}
+                aria-pressed={active}
+                onClick={() =>
+                  onUpdateClip(clip.id, { animIn: c.animIn, animOut: c.animOut })
+                }
+                className={`rounded-lg px-1.5 py-2 text-[10px] font-semibold touch-manipulation transition ${
+                  active
+                    ? "bg-[#1e3a5f] text-[#ffffff] ring-2 ring-[#38bdf8] shadow-2xs"
+                    : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                }`}
+              >
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <label className="block space-y-1 border-t border-[#e2e8f0] pt-2">
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="font-medium text-[#3b506e]">Duration</span>
+          <span className="font-mono font-bold text-[#0e7490]" data-anim-duration-value="true">
+            {durationSec.toFixed(1)}s
+          </span>
+        </div>
+        <input
+          type="range"
+          min={0.1}
+          max={Number(maxDur.toFixed(1))}
+          step={0.1}
+          value={durationSec}
+          data-anim-duration-slider="true"
+          onChange={(e) =>
+            onUpdateClip(clip.id, {
+              animDurationSec: Number(parseFloat(e.target.value).toFixed(1)),
+            })
+          }
+          className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#d8e3f2] accent-[#06b6d4]"
+        />
+      </label>
+    </div>
+  );
+}
 
 export const CAMERA_MOTION_OPTIONS: { id: MotionStyle; label: string; icon: string }[] = [
   { id: "auto", label: "Auto", icon: "✦" },
@@ -775,83 +943,34 @@ export function StudioInspector({
           </div>
         )}
 
-        {/* Animations & Motion — flat on-screen buttons (no dropdowns) so timeline/preview stay visible */}
+        {/* CapCut-style Animations: In / Out / Combo flat buttons + duration slider */}
+        <ClipAnimationsPanel clip={clip} onUpdateClip={onUpdateClip} />
+
         <div className={CARD_CLS}>
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#5b6f8c]">
-            Clip Animations &amp; Motion
+            Camera Motion
           </div>
-          <div className="space-y-1.5">
-            <span className="text-[10px] font-medium text-[#526580]">In Animation</span>
-            <div className="flex flex-wrap gap-1" data-anim-in-grid="true">
-              {ANIM_IN_OPTIONS.map((a) => {
-                const active = (clip.animIn ?? "none") === a.id;
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    data-anim-in={a.id}
-                    aria-pressed={active}
-                    onClick={() => onUpdateClip(clip.id, { animIn: a.id })}
-                    className={`rounded-md px-2 py-1.5 text-[10px] font-semibold touch-manipulation transition ${
-                      active
-                        ? "bg-[#1e3a5f] text-[#ffffff] shadow-2xs"
-                        : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
-                    }`}
-                  >
-                    {a.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <span className="text-[10px] font-medium text-[#526580]">Out Animation</span>
-            <div className="flex flex-wrap gap-1" data-anim-out-grid="true">
-              {ANIM_OUT_OPTIONS.map((a) => {
-                const active = (clip.animOut ?? "none") === a.id;
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    data-anim-out={a.id}
-                    aria-pressed={active}
-                    onClick={() => onUpdateClip(clip.id, { animOut: a.id })}
-                    className={`rounded-md px-2 py-1.5 text-[10px] font-semibold touch-manipulation transition ${
-                      active
-                        ? "bg-[#1e3a5f] text-[#ffffff] shadow-2xs"
-                        : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
-                    }`}
-                  >
-                    {a.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <span className="text-[10px] font-medium text-[#526580]">Camera Motion</span>
-            <div className="grid grid-cols-3 gap-1" data-camera-motion-grid="true">
-              {CAMERA_MOTION_OPTIONS.map((m) => {
-                const active = clip.motion === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    data-camera-motion={m.id}
-                    aria-pressed={active}
-                    onClick={() => onUpdateClip(clip.id, { motion: m.id })}
-                    className={`inline-flex flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 text-[10px] font-semibold touch-manipulation transition ${
-                      active
-                        ? "bg-[#1e3a5f] text-[#ffffff] shadow-2xs"
-                        : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
-                    }`}
-                  >
-                    <span className="text-[12px] leading-none">{m.icon}</span>
-                    <span className="leading-tight">{m.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="grid grid-cols-3 gap-1" data-camera-motion-grid="true">
+            {CAMERA_MOTION_OPTIONS.map((m) => {
+              const active = clip.motion === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  data-camera-motion={m.id}
+                  aria-pressed={active}
+                  onClick={() => onUpdateClip(clip.id, { motion: m.id })}
+                  className={`inline-flex flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 text-[10px] font-semibold touch-manipulation transition ${
+                    active
+                      ? "bg-[#1e3a5f] text-[#ffffff] shadow-2xs"
+                      : "border border-[#d5e0ef] bg-[#ffffff] text-[#3b506e] hover:border-[#1e3a5f]"
+                  }`}
+                >
+                  <span className="text-[12px] leading-none">{m.icon}</span>
+                  <span className="leading-tight">{m.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

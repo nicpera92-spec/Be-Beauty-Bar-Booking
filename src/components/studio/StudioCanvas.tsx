@@ -41,6 +41,8 @@ import type { SafeZoneMode, SelectionTarget, StudioProject } from "@/lib/studio/
 
 export interface StudioCanvasHandle {
   captureCurrentFrameBlob: () => Promise<Blob | null>;
+  /** Capture the raw source frame for a clip (no overlays/text) — used by Freeze. */
+  captureClipFrameBlob: (clipId: string, sourceTimeSec?: number) => Promise<Blob | null>;
   detectFocalForClip: (clipId: string) => Promise<FocalPointResult | null>;
   unlockPlayback: () => void;
 }
@@ -195,21 +197,33 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
   loopSelectionRef.current = loopSelection;
 
   const unlockActiveVideos = useCallback(() => {
-    const seeks = getRequiredVideoSeeks(
-      projectRef.current,
-      timelineRef.current,
-      currentTimeRef.current
-    );
-    for (const [clipId] of seeks.entries()) {
-      const el = clipId.startsWith("overlay:")
+    const proj = projectRef.current;
+    const seeks = getRequiredVideoSeeks(proj, timelineRef.current, currentTimeRef.current);
+    for (const [clipId, desiredSec] of seeks.entries()) {
+      const isOverlay = clipId.startsWith("overlay:");
+      const el = isOverlay
         ? mediaRef.current.overlays?.get(clipId.slice(8))
         : mediaRef.current.clips.get(clipId);
-      if (el instanceof HTMLVideoElement) {
-        playBlockedRef.current.delete(el);
-        void el.play().catch(() => {
-          playBlockedRef.current.add(el);
-        });
+      if (!(el instanceof HTMLVideoElement)) continue;
+      const clipMeta = isOverlay ? null : proj.clips.find((c) => c.id === clipId);
+      const reversed = Boolean(clipMeta?.reversed);
+      playBlockedRef.current.delete(el);
+      // Reversed clips must stay paused and seek-step — never native play().
+      if (reversed) {
+        if (!el.paused) el.pause();
+        if (desiredSec !== undefined) {
+          try {
+            const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 60;
+            el.currentTime = Math.max(0, Math.min(Math.max(0, dur - 0.05), desiredSec));
+          } catch {
+            /* ignore seek race */
+          }
+        }
+        continue;
       }
+      void el.play().catch(() => {
+        playBlockedRef.current.add(el);
+      });
     }
   }, []);
 
@@ -222,6 +236,71 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
           return;
         }
         canvas.toBlob((blob) => resolve(blob), "image/png");
+      }),
+    captureClipFrameBlob: (clipId: string, sourceTimeSec?: number) =>
+      new Promise<Blob | null>((resolve) => {
+        const el = mediaRef.current.clips.get(clipId);
+        if (!el) {
+          resolve(null);
+          return;
+        }
+
+        const finishFromElement = () => {
+          const w =
+            el instanceof HTMLVideoElement
+              ? el.videoWidth || 1080
+              : el.naturalWidth || 1080;
+          const h =
+            el instanceof HTMLVideoElement
+              ? el.videoHeight || 1920
+              : el.naturalHeight || 1920;
+          if (w < 2 || h < 2) {
+            resolve(null);
+            return;
+          }
+          const off = document.createElement("canvas");
+          off.width = w;
+          off.height = h;
+          const ctx = off.getContext("2d", { alpha: false });
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          try {
+            ctx.drawImage(el, 0, 0, w, h);
+            off.toBlob((blob) => resolve(blob), "image/png");
+          } catch {
+            resolve(null);
+          }
+        };
+
+        if (el instanceof HTMLVideoElement && sourceTimeSec !== undefined) {
+          const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 60;
+          const target = Math.max(0, Math.min(Math.max(0, dur - 0.05), sourceTimeSec));
+          const onSeeked = () => {
+            el.removeEventListener("seeked", onSeeked);
+            finishFromElement();
+          };
+          if (Math.abs(el.currentTime - target) < 0.02 && el.readyState >= 2) {
+            finishFromElement();
+            return;
+          }
+          el.addEventListener("seeked", onSeeked, { once: true });
+          try {
+            el.pause();
+            el.currentTime = target;
+          } catch {
+            el.removeEventListener("seeked", onSeeked);
+            finishFromElement();
+          }
+          // Safari sometimes skips seeked when already close
+          window.setTimeout(() => {
+            el.removeEventListener("seeked", onSeeked);
+            finishFromElement();
+          }, 220);
+          return;
+        }
+        finishFromElement();
       }),
     detectFocalForClip: async (clipId: string) => {
       const el = mediaRef.current.clips.get(clipId);
@@ -616,9 +695,12 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
           if (!el.paused) el.pause();
           const nowMs = performance.now();
           const lastSeekMs = lastFallbackSeekMsRef.current.get(el) ?? 0;
-          const minIntervalMs = playing ? (reversed ? 40 : 65) : 0;
-          const driftThreshold = playing ? (reversed ? 0.035 : 0.06) : 0.025;
-          if (!el.seeking && drift > driftThreshold && nowMs - lastSeekMs >= minIntervalMs) {
+          // Reverse needs tighter seek-stepping; allow retargeting even while a prior
+          // seek is in flight so browsers replace the pending seek instead of stalling.
+          const minIntervalMs = playing ? (reversed ? 28 : 65) : 0;
+          const driftThreshold = playing ? (reversed ? 0.02 : 0.06) : 0.025;
+          const canRetarget = reversed || !el.seeking;
+          if (canRetarget && drift > driftThreshold && nowMs - lastSeekMs >= minIntervalMs) {
             lastFallbackSeekMsRef.current.set(el, nowMs);
             el.currentTime = clamped;
           }
@@ -632,7 +714,8 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
           "seeked",
           () => {
             seekWatchRef.current.delete(el);
-            if (!isPlayingRef.current) drawAtRef.current(currentTimeRef.current);
+            // Always redraw after a seek so reverse frame-steps land on-screen while playing.
+            drawAtRef.current(currentTimeRef.current);
           },
           { once: true }
         );
@@ -732,13 +815,43 @@ export const StudioCanvas = forwardRef<StudioCanvasHandle, StudioCanvasProps>(fu
         return;
       }
 
-      if (step.looped && musicAudioRef.current && projectRef.current.music) {
-        try {
-          const m = projectRef.current.music;
-          const mDur = Math.max(0.5, m.duration || 30);
-          musicAudioRef.current.currentTime = (m.startOffset + step.nextTime) % mDur;
-        } catch {
-          // Ignore
+      if (step.looped) {
+        if (musicAudioRef.current && projectRef.current.music) {
+          try {
+            const m = projectRef.current.music;
+            const mDur = Math.max(0.5, m.duration || 30);
+            musicAudioRef.current.currentTime = (m.startOffset + step.nextTime) % mDur;
+          } catch {
+            // Ignore
+          }
+        }
+        // Force video seek on loop seam so selection playback is continuous (no end freeze).
+        const seeks = getRequiredVideoSeeks(
+          projectRef.current,
+          timelineRef.current,
+          step.nextTime
+        );
+        for (const [clipId, desiredSec] of seeks.entries()) {
+          const el = clipId.startsWith("overlay:")
+            ? mediaRef.current.overlays?.get(clipId.slice(8))
+            : mediaRef.current.clips.get(clipId);
+          if (!(el instanceof HTMLVideoElement) || desiredSec === undefined) continue;
+          try {
+            const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 60;
+            const clamped = Math.max(0, Math.min(Math.max(0, dur - 0.05), desiredSec));
+            if (Math.abs(el.currentTime - clamped) > 0.01) {
+              lastFallbackSeekMsRef.current.set(el, performance.now());
+              el.currentTime = clamped;
+            }
+            const clipMeta = clipId.startsWith("overlay:")
+              ? null
+              : projectRef.current.clips.find((c) => c.id === clipId);
+            if (!clipMeta?.reversed && el.paused && !playBlockedRef.current.has(el)) {
+              void el.play().catch(() => playBlockedRef.current.add(el));
+            }
+          } catch {
+            /* ignore seek race */
+          }
         }
       }
       syncExtraAudioAt(step.nextTime, true);
