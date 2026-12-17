@@ -117,19 +117,16 @@ export default function AdminCalendarPage() {
                   null;
                 if (ownerId) {
                   setMyTechnicianId(ownerId);
-                  setTechnicianFilter(ownerId);
-                } else {
-                  setTechnicianFilter("all");
                 }
+                // Owner calendar opens on Everyone so every technician's bookings and hours show.
+                setTechnicianFilter("all");
                 setSessionReady(true);
               })
               .catch(() => {
                 if (data.technicianId) {
                   setMyTechnicianId(data.technicianId);
-                  setTechnicianFilter(data.technicianId);
-                } else {
-                  setTechnicianFilter("all");
                 }
+                setTechnicianFilter("all");
                 setSessionReady(true);
               });
           } else if (data?.technicianId) {
