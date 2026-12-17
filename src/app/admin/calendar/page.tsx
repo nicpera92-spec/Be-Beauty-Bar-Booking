@@ -401,6 +401,39 @@ export default function AdminCalendarPage() {
   const isPast = (date: Date) => date < startOfDay(new Date()) && !isToday(date);
 
   const selectedBookings = selectedDate ? bookingsByDate[selectedDate] || [] : [];
+  const selectedBookingsByTime = [...selectedBookings].sort((a, b) =>
+    a.startTime.localeCompare(b.startTime)
+  );
+  const selectedBookingGroups = (() => {
+    if (!isMaster) return [];
+    const groups = new Map<string, { technicianId: string; name: string; bookings: Booking[] }>();
+    for (const booking of selectedBookingsByTime) {
+      const technicianId = booking.technicianId || "unknown";
+      const existing = groups.get(technicianId);
+      if (existing) {
+        existing.bookings.push(booking);
+        continue;
+      }
+      groups.set(technicianId, {
+        technicianId,
+        name:
+          booking.technician?.name ||
+          technicians.find((tech) => tech.id === technicianId)?.name ||
+          "Technician",
+        bookings: [booking],
+      });
+    }
+    const ordered: { technicianId: string; name: string; bookings: Booking[] }[] = [];
+    for (const tech of technicians) {
+      const group = groups.get(tech.id);
+      if (!group) continue;
+      group.name = tech.name;
+      ordered.push(group);
+      groups.delete(tech.id);
+    }
+    for (const group of groups.values()) ordered.push(group);
+    return ordered;
+  })();
   const selectedBlocks = selectedDate ? getBlocksForDate(selectedDate) : [];
   const canManageOwnTimeOff =
     Boolean(myTechnicianId) &&
@@ -633,15 +666,18 @@ export default function AdminCalendarPage() {
               )}
 
               {selectedBookings.length > 0 ? (
-                <div className="space-y-3">
-                  <p className="text-sm font-medium text-charcoal">Bookings</p>
-                  {selectedBookings
-                    .sort((a, b) => a.startTime.localeCompare(b.startTime))
-                    .map((booking) => (
-                      <div
-                        key={booking.id}
-                        className="relative flex flex-wrap items-center justify-between gap-4 p-4 pr-10 rounded-lg border border-slate-200 bg-slate-50"
-                      >
+                <div className="space-y-4">
+                  {(isMaster
+                    ? selectedBookingGroups
+                    : [{ technicianId: "self", name: "Bookings", bookings: selectedBookingsByTime }]
+                  ).map((group) => (
+                    <div key={group.technicianId} className="space-y-3">
+                      <p className="text-sm font-medium text-charcoal">{group.name}</p>
+                      {group.bookings.map((booking) => (
+                        <div
+                          key={booking.id}
+                          className="relative flex flex-wrap items-center justify-between gap-4 p-4 pr-10 rounded-lg border border-slate-200 bg-slate-50"
+                        >
                         <button
                           type="button"
                           onClick={() => cancelBooking(booking.id)}
@@ -700,7 +736,9 @@ export default function AdminCalendarPage() {
                           )}
                         </div>
                       </div>
-                    ))}
+                      ))}
+                    </div>
+                  ))}
                 </div>
               ) : (
                 selectedBlocks.length === 0 && (
