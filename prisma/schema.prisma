@@ -278,6 +278,7 @@ model Booking {
   depositRefundedAt             DateTime?
   balanceRefundedAt             DateTime?
   customerCancelledAt           DateTime? // set when the customer cancels via their confirmation link
+  cancelledBy                   String? // customer | technician | owner | system — who cancelled; null on older rows
   cancelCode                    String?        @unique // short code for the SMS cancel link (/c/<code>)
   rescheduleCount               Int            @default(0) // times the customer moved this booking via their link
   rescheduledAt                 DateTime?

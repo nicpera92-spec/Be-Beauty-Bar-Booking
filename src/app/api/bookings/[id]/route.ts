@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendBookingConfirmationEmails, sendManualCancellationEmails } from "@/lib/email";
 import { verifyAdminRequest } from "@/lib/auth";
+import type { CancelledByRole } from "@/lib/cancelledBy";
 
 export async function GET(
   _req: NextRequest,
@@ -51,9 +52,16 @@ export async function PATCH(
       );
     }
   }
+  const staffCancelRole: CancelledByRole =
+    admin.role === "technician" ? "technician" : "owner";
   const booking = await prisma.booking.update({
     where: { id },
-    data: { status },
+    data: {
+      status,
+      ...(status === "cancelled" && before?.status !== "cancelled"
+        ? { cancelledBy: staffCancelRole }
+        : {}),
+    },
     include: { service: true },
   });
 

@@ -11,7 +11,7 @@
     "test:messages": "tsx src/lib/messageEditorDom.test.ts",
     "test:waitlist": "tsx src/lib/waitlist.test.ts",
     "test:waitlist-token": "tsx src/lib/waitlist-booking-token.test.ts",
-    "test:cancellation": "tsx src/lib/customerCancellation.test.ts",
+    "test:cancellation": "tsx src/lib/customerCancellation.test.ts && tsx src/lib/cancelledBy.test.ts",
     "test:deposit": "tsx src/lib/deposit.test.ts",
     "test:calendar": "tsx src/lib/calendarInvite.test.ts",
     "test:vouchers": "tsx src/lib/giftVoucherRules.test.ts",

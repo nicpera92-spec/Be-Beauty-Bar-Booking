@@ -270,7 +270,7 @@ export async function cancelBookingByCustomer(
 
   const claimed = await prisma.booking.updateMany({
     where: { id: bookingId, status: "confirmed" },
-    data: { status: "cancelled", customerCancelledAt: now },
+    data: { status: "cancelled", customerCancelledAt: now, cancelledBy: "customer" },
   });
   if (claimed.count === 0) return { ok: false, state: "already_cancelled" };
 

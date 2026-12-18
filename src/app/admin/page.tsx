@@ -19,6 +19,7 @@ function getAuthHeaders(): Record<string, string> {
 
 import { CopyPhoneButton } from "@/components/CopyPhoneButton";
 import { RescheduledNote } from "@/components/RescheduledNote";
+import { cancelledByInlinePhrase } from "@/lib/cancelledBy";
 
 type Booking = {
   id: string;
@@ -44,6 +45,8 @@ type Booking = {
   depositRefundedAt: string | null;
   balanceRefundedAt: string | null;
   customerCancelledAt: string | null;
+  /** customer | technician | owner | system — null on older cancelled rows */
+  cancelledBy?: string | null;
   rescheduleCount?: number;
   rescheduledAt?: string | null;
   createdAt: string;
@@ -962,10 +965,14 @@ function AdminBookingRow({
           {booking.balancePaidOnline && " · balance paid online"}
           {booking.depositRefundedAt && " · deposit refunded"}
           {booking.balanceRefundedAt && " · balance refunded"}
-          {booking.customerCancelledAt && " · cancelled by customer"}
           {reviewed === "owner" && " · ⭐ reviewed on Google"}
           {reviewed === "link" && " · ⭐ opened the review link"}
         </p>
+        {booking.status === "cancelled" && (
+          <p className="text-xs text-charcoal/55 mt-0.5">
+            {cancelledByInlinePhrase(booking.cancelledBy, booking.customerCancelledAt)}
+          </p>
+        )}
         {booking.createdAt && (
           <p className="text-xs text-charcoal/45 mt-0.5">Booked on {formatMadeAt(booking.createdAt)}</p>
         )}

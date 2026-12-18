@@ -39,7 +39,7 @@ async function run(req: NextRequest) {
     for (const b of expired) {
       await prisma.booking.update({
         where: { id: b.id },
-        data: { status: "cancelled" },
+        data: { status: "cancelled", cancelledBy: "system" },
       });
       cancelled++;
       await restoreVoucherForBooking(b.id, "Returned – deposit not paid in time");
