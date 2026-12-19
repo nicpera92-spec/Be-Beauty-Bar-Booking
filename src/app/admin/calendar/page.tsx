@@ -236,6 +236,15 @@ export default function AdminCalendarPage() {
     fetchData(format(viewWeekStart, "yyyy-MM-dd"), format(viewWeekEnd, "yyyy-MM-dd"), techFilter);
   }, [token, viewWeekStart, viewWeekEnd, technicianFilter, isMaster, sessionReady, fetchData]);
 
+  // If the selected schedule is a technician who was just hidden, fall back to Everyone.
+  useEffect(() => {
+    if (!isMaster || !technicianFilter || technicianFilter === "all") return;
+    const selected = technicians.find((tech) => tech.id === technicianFilter);
+    if (selected && !selected.active) {
+      setTechnicianFilter("all");
+    }
+  }, [isMaster, technicianFilter, technicians]);
+
   useEffect(() => {
     if (!sessionReady) return;
     setSelectedDate(format(startOfDay(new Date()), "yyyy-MM-dd"));
@@ -348,6 +357,14 @@ export default function AdminCalendarPage() {
   const resolvedTechnicianFilter = isMaster ? technicianFilter ?? "all" : "all";
   const calendarReady = sessionReady && (!isMaster || technicianFilter !== null);
 
+  // Hidden in Settings (Technicians Hide) → active=false; keep off the calendar UI.
+  const visibleTechnicians = technicians.filter((t) => t.active);
+  const hiddenTechnicianIds = new Set(
+    technicians.filter((t) => !t.active).map((t) => t.id)
+  );
+  const isHiddenTechnician = (technicianId: string | null | undefined) =>
+    Boolean(technicianId && hiddenTechnicianIds.has(technicianId));
+
   if (!token || !calendarReady || loading) {
     return (
       <div className="max-w-7xl mx-auto px-4 py-12">
@@ -366,6 +383,7 @@ export default function AdminCalendarPage() {
 
   const activeBookings = bookings.filter((b) => {
     if (b.status === "cancelled") return false;
+    if (isMaster && isHiddenTechnician(b.technicianId)) return false;
     if (isMaster && resolvedTechnicianFilter !== "all" && b.technicianId !== resolvedTechnicianFilter) {
       return false;
     }
@@ -389,9 +407,13 @@ export default function AdminCalendarPage() {
     return bookingsByDate[dateStr] || [];
   };
 
+  const visibleTimeOffBlocks = isMaster
+    ? timeOffBlocks.filter((block) => !isHiddenTechnician(block.technicianId))
+    : timeOffBlocks;
+
   // Build set of dates that have time off (any block overlapping that day)
   const timeOffByDate: Record<string, boolean> = {};
-  timeOffBlocks.forEach((block) => {
+  visibleTimeOffBlocks.forEach((block) => {
     let d = parse(block.startDate, "yyyy-MM-dd", new Date());
     const end = parse(block.endDate, "yyyy-MM-dd", new Date());
     while (d <= end) {
@@ -409,7 +431,7 @@ export default function AdminCalendarPage() {
     null;
   const shownSchedules: WeeklyWorkingHours[] = (
     resolvedTechnicianFilter === "all" && isMaster
-      ? technicians.filter((t) => t.active).map((t) => scheduleHours(t.id))
+      ? visibleTechnicians.map((t) => scheduleHours(t.id))
       : [scheduleHours(isMaster ? resolvedTechnicianFilter : myTechnicianId)]
   ).filter((h): h is WeeklyWorkingHours => h !== null);
   const hoursForDate = (dateStr: string) =>
@@ -425,7 +447,7 @@ export default function AdminCalendarPage() {
   };
 
   const getBlocksForDate = (dateStr: string): TimeOffBlock[] => {
-    return timeOffBlocks.filter((block) => {
+    return visibleTimeOffBlocks.filter((block) => {
       const sel = parse(dateStr, "yyyy-MM-dd", new Date());
       const start = parse(block.startDate, "yyyy-MM-dd", new Date());
       const end = parse(block.endDate, "yyyy-MM-dd", new Date());
@@ -447,6 +469,7 @@ export default function AdminCalendarPage() {
     const groups = new Map<string, { technicianId: string; name: string; bookings: Booking[] }>();
     for (const booking of selectedBookingsByTime) {
       const technicianId = booking.technicianId || "unknown";
+      if (isHiddenTechnician(technicianId)) continue;
       const existing = groups.get(technicianId);
       if (existing) {
         existing.bookings.push(booking);
@@ -456,13 +479,13 @@ export default function AdminCalendarPage() {
         technicianId,
         name:
           booking.technician?.name ||
-          technicians.find((tech) => tech.id === technicianId)?.name ||
+          visibleTechnicians.find((tech) => tech.id === technicianId)?.name ||
           "Technician",
         bookings: [booking],
       });
     }
     const ordered: { technicianId: string; name: string; bookings: Booking[] }[] = [];
-    for (const tech of technicians) {
+    for (const tech of visibleTechnicians) {
       const group = groups.get(tech.id);
       if (!group) continue;
       group.name = tech.name;
@@ -478,9 +501,9 @@ export default function AdminCalendarPage() {
     (!isMaster || resolvedTechnicianFilter === "all" || resolvedTechnicianFilter === myTechnicianId);
 
   const ownerTechnician =
-    technicians.find((tech) => tech.id === myTechnicianId) ??
-    technicians.find((tech) => tech.role === "master");
-  const otherTechnicians = technicians.filter((tech) => tech.id !== ownerTechnician?.id);
+    visibleTechnicians.find((tech) => tech.id === myTechnicianId) ??
+    visibleTechnicians.find((tech) => tech.role === "master");
+  const otherTechnicians = visibleTechnicians.filter((tech) => tech.id !== ownerTechnician?.id);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 min-w-0">
@@ -509,15 +532,11 @@ export default function AdminCalendarPage() {
               className="h-[38px] min-w-[140px] max-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-charcoal"
             >
               {ownerTechnician && (
-                <option value={ownerTechnician.id}>
-                  {ownerTechnician.name}
-                  {!ownerTechnician.active ? " (hidden)" : ""}
-                </option>
+                <option value={ownerTechnician.id}>{ownerTechnician.name}</option>
               )}
               {otherTechnicians.map((tech) => (
                 <option key={tech.id} value={tech.id}>
                   {tech.name}
-                  {!tech.active ? " (hidden)" : ""}
                 </option>
               ))}
               <option value="all">Everyone</option>
