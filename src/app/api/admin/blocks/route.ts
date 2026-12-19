@@ -45,9 +45,20 @@ export async function GET(req: NextRequest) {
     where,
     orderBy: [{ startDate: "asc" }, { startTime: "asc" }],
     include: {
-      technician: { select: { id: true, name: true } },
+      technician: { select: { id: true, name: true, active: true } },
     },
   });
+
+  // Everyone view: omit time off for technicians hidden in Settings.
+  if (
+    admin.role === "master" &&
+    (!technicianFilter || technicianFilter === "all")
+  ) {
+    return NextResponse.json(
+      blocks.filter((block) => !block.technicianId || block.technician?.active !== false)
+    );
+  }
+
   return NextResponse.json(blocks);
 }
 
