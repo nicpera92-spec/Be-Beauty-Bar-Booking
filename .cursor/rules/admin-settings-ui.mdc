@@ -29,6 +29,7 @@ alwaysApply: false
 ## Bookings settings
 
 - `waitlistEnabled`, `rebookReminderEnabled`, `rebookReminderDaysAfter` (7–365, default 21)
+- `hiddenBookingMonths` (JSON `yyyy-MM[]`): owner toggles which months appear on the public booking date picker; default all visible
 
 ## Mobile
 

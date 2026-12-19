@@ -105,6 +105,8 @@ model BusinessSettings {
   // Earliest bookable day = today + this many days; after bookingCutoffTime that day moves one further out.
   bookingMinAdvanceDays Int     @default(1)
   bookingCutoffTime     String  @default("18:00") // UK HH:mm
+  // Public booking date picker: "yyyy-MM" keys hidden by the owner (null/[] = all visible).
+  hiddenBookingMonths  Json?
   reviewRequestEnabled Boolean  @default(false)
   googleReviewUrl      String?
   dailyScheduleEnabled Boolean  @default(true)
