@@ -19,6 +19,7 @@ alwaysApply: false
 - Time off blocks include `technician.name` from blocks API
 - **Month grid**: generic “Time off” label on violet days
 - **Day detail panel**: show technician name + time range; Remove only for own blocks
+- **Public booking months**: owner show/hide toggle above each month; persists `BusinessSettings.hiddenBookingMonths` (`yyyy-MM[]`); public date picker respects it; Settings Bookings tab has no separate control
 
 ## Staff working hours
 
@@ -29,7 +30,7 @@ alwaysApply: false
 ## Bookings settings
 
 - `waitlistEnabled`, `rebookReminderEnabled`, `rebookReminderDaysAfter` (7–365, default 21)
-- `hiddenBookingMonths` (JSON `yyyy-MM[]`): owner toggles which months appear on the public booking date picker; default all visible
+- `hiddenBookingMonths` is owned by the admin calendar toggles (not Settings UI); API still accepts PATCH updates
 
 ## Mobile
 
