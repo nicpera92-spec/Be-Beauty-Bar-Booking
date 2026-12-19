@@ -6,6 +6,7 @@ import { eachDayOfInterval, format, parse, getDay } from "date-fns";
 import Link from "next/link";
 import { formatCurrency } from "@/lib/format";
 import { getCustomerBookableRange } from "@/lib/booking-calendar-range";
+import { filterMonthsWithBookableDays } from "@/lib/bookingMonthFilter";
 import {
   DEFAULT_BOOKING_CUTOFF_TIME,
   DEFAULT_BOOKING_MIN_ADVANCE_DAYS,
@@ -76,7 +77,12 @@ export default function BookDatePage() {
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(d);
     }
-    return Array.from(map.entries());
+    // Hide months with no bookable appointment days (admin calendar is unchanged).
+    return filterMonthsWithBookableDays(Array.from(map.entries()), {
+      minBookableDateStr,
+      waitlistAccessDate,
+      availability,
+    });
   })();
 
   useEffect(() => {
