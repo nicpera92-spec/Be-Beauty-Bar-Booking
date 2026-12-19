@@ -27,15 +27,6 @@ import {
   normalizeBookingCutoffTime,
   normalizeBookingMinAdvanceDays,
 } from "@/lib/bookingLeadPolicy";
-import { format } from "date-fns";
-import { getCustomerBookableRange } from "@/lib/booking-calendar-range";
-import {
-  bookingMonthKey,
-  isBookingMonthVisible,
-  normalizeHiddenBookingMonths,
-  setBookingMonthHidden,
-} from "@/lib/bookingMonthFilter";
-
 const ADMIN_TOKEN_KEY = "admin-token";
 
 const TIME_OPTIONS: string[] = [];
@@ -188,7 +179,6 @@ type Settings = {
   cancellationPolicy?: string | null;
   bookingMinAdvanceDays?: number;
   bookingCutoffTime?: string;
-  hiddenBookingMonths?: string[] | null;
   reviewRequestEnabled?: boolean;
   googleReviewUrl?: string | null;
   dailyScheduleEnabled?: boolean;
@@ -309,7 +299,6 @@ function AdminSettingsPageInner() {
       cancellationPolicy: data.cancellationPolicy?.trim() || DEFAULT_CANCELLATION_POLICY,
       bookingMinAdvanceDays: data.bookingMinAdvanceDays ?? DEFAULT_BOOKING_MIN_ADVANCE_DAYS,
       bookingCutoffTime: data.bookingCutoffTime ?? DEFAULT_BOOKING_CUTOFF_TIME,
-      hiddenBookingMonths: normalizeHiddenBookingMonths(data.hiddenBookingMonths),
       reviewRequestEnabled: data.reviewRequestEnabled ?? false,
       googleReviewUrl: data.googleReviewUrl ?? "",
       dailyScheduleEnabled: data.dailyScheduleEnabled ?? true,
@@ -376,7 +365,6 @@ function AdminSettingsPageInner() {
           : form.cancellationPolicy,
       bookingMinAdvanceDays: form.bookingMinAdvanceDays ?? DEFAULT_BOOKING_MIN_ADVANCE_DAYS,
       bookingCutoffTime: form.bookingCutoffTime ?? DEFAULT_BOOKING_CUTOFF_TIME,
-      hiddenBookingMonths: normalizeHiddenBookingMonths(form.hiddenBookingMonths),
       reviewRequestEnabled: form.reviewRequestEnabled ?? false,
       googleReviewUrl: form.googleReviewUrl ?? "",
       dailyScheduleEnabled: form.dailyScheduleEnabled ?? true,
@@ -872,48 +860,6 @@ function AdminSettingsPageInner() {
                 checked={form.dailyScheduleEnabled ?? true}
                 onChange={(dailyScheduleEnabled) => setForm((f) => ({ ...f, dailyScheduleEnabled }))}
               />
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 space-y-3">
-              <div className="flex items-center gap-1.5">
-                <p className="text-sm font-medium text-charcoal">Public booking months</p>
-                <SettingsInfoTip text="Choose which months appear on the customer date picker. Turn a month off to hide it even if some days have open slots. Months stay visible unless you hide them. Save settings after changing. The admin calendar is not affected." />
-              </div>
-              <div className="space-y-2">
-                {getCustomerBookableRange({
-                  minAdvanceDays: form.bookingMinAdvanceDays ?? DEFAULT_BOOKING_MIN_ADVANCE_DAYS,
-                  cutoffTime: form.bookingCutoffTime ?? DEFAULT_BOOKING_CUTOFF_TIME,
-                }).monthStarts.map((monthStart) => {
-                  const monthKey = bookingMonthKey(monthStart);
-                  const label = format(monthStart, "MMMM yyyy");
-                  const visible = isBookingMonthVisible(monthKey, form.hiddenBookingMonths);
-                  return (
-                    <div
-                      key={monthKey}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/40 px-3 py-2.5"
-                    >
-                      <span className="text-sm font-medium text-charcoal">{label}</span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-charcoal/45">{visible ? "Shown" : "Hidden"}</span>
-                        <SettingsToggle
-                          checked={visible}
-                          label={`Show ${label} on public booking`}
-                          onChange={(show) =>
-                            setForm((f) => ({
-                              ...f,
-                              hiddenBookingMonths: setBookingMonthHidden(
-                                f.hiddenBookingMonths,
-                                monthKey,
-                                !show
-                              ),
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
             </div>
 
             <div className="pt-3 border-t border-slate-100 space-y-3">

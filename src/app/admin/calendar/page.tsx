@@ -9,6 +9,12 @@ import { RescheduledNote } from "@/components/RescheduledNote";
 import CalendarTimeOffAdd from "@/components/CalendarTimeOffAdd";
 import CalendarWorkingHoursEdit from "@/components/CalendarWorkingHoursEdit";
 import { getCustomerBookableRange } from "@/lib/booking-calendar-range";
+import {
+  bookingMonthKey,
+  isBookingMonthVisible,
+  normalizeHiddenBookingMonths,
+  setBookingMonthHidden,
+} from "@/lib/bookingMonthFilter";
 import { resolveHoursForDate, type WeeklyWorkingHours } from "@/lib/workingHours";
 
 const ADMIN_TOKEN_KEY = "admin-token";
@@ -76,6 +82,9 @@ export default function AdminCalendarPage() {
   const [scrollRequest, setScrollRequest] = useState(0);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  /** Months hidden from the public booking date picker (yyyy-MM). Owner-only control. */
+  const [hiddenBookingMonths, setHiddenBookingMonths] = useState<string[]>([]);
+  const [savingMonthKey, setSavingMonthKey] = useState<string | null>(null);
   const detailPanelRef = useRef<HTMLDivElement>(null);
 
   const bookableRange = useMemo(() => getCustomerBookableRange(), []);
@@ -157,9 +166,38 @@ export default function AdminCalendarPage() {
         if (!data) return;
         if (data.openTime) setSalonOpen(data.openTime);
         if (data.closeTime) setSalonClose(data.closeTime);
+        setHiddenBookingMonths(normalizeHiddenBookingMonths(data.hiddenBookingMonths));
       })
       .catch(() => {});
   }, [token]);
+
+  const togglePublicBookingMonth = useCallback(
+    (monthKey: string, show: boolean) => {
+      if (!isMaster) return;
+      const next = setBookingMonthHidden(hiddenBookingMonths, monthKey, !show);
+      const previous = hiddenBookingMonths;
+      setHiddenBookingMonths(next);
+      setSavingMonthKey(monthKey);
+      fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ hiddenBookingMonths: next }),
+      })
+        .then((r) => {
+          if (r.status === 401) {
+            sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+            window.location.href = "/admin";
+            return;
+          }
+          if (!r.ok) {
+            setHiddenBookingMonths(previous);
+          }
+        })
+        .catch(() => setHiddenBookingMonths(previous))
+        .finally(() => setSavingMonthKey((current) => (current === monthKey ? null : current)));
+    },
+    [hiddenBookingMonths, isMaster]
+  );
 
   const fetchData = useCallback((from: string, to: string, techFilter: string) => {
     if (!token) return;
@@ -513,9 +551,50 @@ export default function AdminCalendarPage() {
       {/* Calendar grids, then day detail below on mobile / right on desktop */}
       <div className="flex flex-col lg:flex-row gap-6 items-start">
         <div className="flex-1 min-w-0 w-full flex flex-col sm:flex-row sm:flex-wrap gap-6">
-          {calendarMonths.map(({ days, monthStart, monthEnd, title }) => (
-            <div key={title} className="bg-white rounded-xl border border-slate-200 p-4 sm:p-6 flex-1 min-w-[300px]">
-              <h3 className="text-sm font-semibold text-charcoal mb-3">{title}</h3>
+          {calendarMonths.map(({ days, monthStart, monthEnd, title }) => {
+            const monthKey = bookingMonthKey(monthStart);
+            const publicVisible = isBookingMonthVisible(monthKey, hiddenBookingMonths);
+            return (
+            <div
+              key={title}
+              className={`bg-white rounded-xl border p-4 sm:p-6 flex-1 min-w-[300px] ${
+                isMaster && !publicVisible ? "border-slate-200 opacity-75" : "border-slate-200"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-charcoal">{title}</h3>
+                  {isMaster && (
+                    <p className="text-[11px] text-charcoal/45 mt-0.5">
+                      {publicVisible ? "Shown on public booking" : "Hidden from public booking"}
+                    </p>
+                  )}
+                </div>
+                {isMaster && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs text-charcoal/45">
+                      {savingMonthKey === monthKey ? "Saving…" : publicVisible ? "Shown" : "Hidden"}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={publicVisible}
+                      aria-label={`Show ${title} on public booking`}
+                      disabled={savingMonthKey === monthKey}
+                      onClick={() => togglePublicBookingMonth(monthKey, !publicVisible)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors touch-manipulation disabled:opacity-60 ${
+                        publicVisible ? "bg-navy" : "bg-slate-200"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                          publicVisible ? "translate-x-5" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
+              </div>
               {/* Day Headers */}
               <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-2">
                 {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
@@ -591,7 +670,8 @@ export default function AdminCalendarPage() {
                 })}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         <div ref={detailPanelRef} className="w-full lg:w-80 lg:shrink-0 lg:top-4 scroll-mt-6">
