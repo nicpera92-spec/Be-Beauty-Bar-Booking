@@ -15,6 +15,7 @@ import {
   normalizeBookingCutoffTime,
   normalizeBookingMinAdvanceDays,
 } from "@/lib/bookingLeadPolicy";
+import { normalizeHiddenBookingMonths } from "@/lib/bookingMonthFilter";
 
 export async function GET(req: NextRequest) {
   const staff = await verifyAdminRequest(req);
@@ -60,6 +61,7 @@ export async function PATCH(req: NextRequest) {
     cancellationPolicy,
     bookingMinAdvanceDays,
     bookingCutoffTime,
+    hiddenBookingMonths,
     reviewRequestEnabled,
     googleReviewUrl,
     dailyScheduleEnabled,
@@ -185,6 +187,15 @@ export async function PATCH(req: NextRequest) {
       );
     }
     data.bookingCutoffTime = normalizeBookingCutoffTime(raw);
+  }
+  if (hiddenBookingMonths !== undefined) {
+    if (hiddenBookingMonths !== null && !Array.isArray(hiddenBookingMonths)) {
+      return NextResponse.json(
+        { error: "Hidden booking months must be a list of yyyy-MM values" },
+        { status: 400 }
+      );
+    }
+    data.hiddenBookingMonths = normalizeHiddenBookingMonths(hiddenBookingMonths);
   }
   if (reviewRequestEnabled !== undefined) data.reviewRequestEnabled = Boolean(reviewRequestEnabled);
   if (dailyScheduleEnabled !== undefined) data.dailyScheduleEnabled = Boolean(dailyScheduleEnabled);
