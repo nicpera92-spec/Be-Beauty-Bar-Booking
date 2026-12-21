@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import CompactTimeSelect from "@/components/CompactTimeSelect";
 import { formatBookingDateFriendly, formatCurrency, formatMadeAt } from "@/lib/format";
 import { cancelledByInlinePhrase } from "@/lib/cancelledBy";
@@ -79,6 +79,9 @@ function categoryLabel(category: string | null | undefined): string | null {
 export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onClose }: Props) {
   const titleId = useId();
   const rangeId = useId();
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const touchStartY = useRef(0);
   const [range, setRange] = useState<HistoryRangeKey>("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,6 +152,92 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  // iOS Safari: lock document scroll so gestures don't rubber-band the page behind the modal.
+  useEffect(() => {
+    if (!open) return;
+
+    const html = document.documentElement;
+    const body = document.body;
+    const scrollY = window.scrollY;
+    const prev = {
+      htmlOverflow: html.style.overflow,
+      bodyOverflow: body.style.overflow,
+      bodyPosition: body.style.position,
+      bodyTop: body.style.top,
+      bodyLeft: body.style.left,
+      bodyRight: body.style.right,
+      bodyWidth: body.style.width,
+      htmlOverscroll: html.style.overscrollBehavior,
+      bodyOverscroll: body.style.overscrollBehavior,
+    };
+
+    // Do not set body touch-action:none — CompactTimeSelect menus portal under body and must pan.
+    html.style.overflow = "hidden";
+    html.style.overscrollBehavior = "none";
+    body.style.overflow = "hidden";
+    body.style.overscrollBehavior = "none";
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+
+    return () => {
+      html.style.overflow = prev.htmlOverflow;
+      html.style.overscrollBehavior = prev.htmlOverscroll;
+      body.style.overflow = prev.bodyOverflow;
+      body.style.overscrollBehavior = prev.bodyOverscroll;
+      body.style.position = prev.bodyPosition;
+      body.style.top = prev.bodyTop;
+      body.style.left = prev.bodyLeft;
+      body.style.right = prev.bodyRight;
+      body.style.width = prev.bodyWidth;
+      window.scrollTo(0, scrollY);
+    };
+  }, [open]);
+
+  // iOS: only the booking list may receive touch-move; block backdrop/body chaining + edge bounce.
+  useEffect(() => {
+    if (!open) return;
+    const backdrop = backdropRef.current;
+    if (!backdrop) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      touchStartY.current = e.touches[0]?.clientY ?? 0;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const scrollEl = scrollRef.current;
+      const targetNode = e.target as Node | null;
+      if (!scrollEl || !targetNode || !scrollEl.contains(targetNode)) {
+        e.preventDefault();
+        return;
+      }
+
+      const { scrollTop, scrollHeight, clientHeight } = scrollEl;
+      if (scrollHeight <= clientHeight + 1) {
+        e.preventDefault();
+        return;
+      }
+
+      const currentY = e.touches[0]?.clientY ?? 0;
+      const deltaY = currentY - touchStartY.current;
+      const atTop = scrollTop <= 0;
+      const atBottom = scrollTop + clientHeight >= scrollHeight - 1;
+      // Dragging down at top, or up at bottom → would rubber-band; kill the gesture.
+      if ((atTop && deltaY > 0) || (atBottom && deltaY < 0)) {
+        e.preventDefault();
+      }
+    };
+
+    backdrop.addEventListener("touchstart", onTouchStart, { passive: true });
+    backdrop.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => {
+      backdrop.removeEventListener("touchstart", onTouchStart);
+      backdrop.removeEventListener("touchmove", onTouchMove);
+    };
+  }, [open]);
+
   if (!open || !target) return null;
 
   const displayName = resolvedName || target.customerName;
@@ -157,7 +246,8 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto overscroll-contain bg-[#16233b]/45 p-3 sm:p-4 backdrop-blur-sm"
+      ref={backdropRef}
+      className="fixed inset-0 z-[90] flex items-center justify-center overflow-hidden overscroll-none touch-none bg-[#16233b]/45 p-3 sm:p-4 backdrop-blur-sm"
       onClick={onClose}
       role="presentation"
     >
@@ -165,7 +255,8 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="my-auto flex max-h-[min(90dvh,40rem)] w-full max-w-lg min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-charcoal shadow-2xl"
+        // max-h + grid minmax(0,1fr) (not flex-1 alone) gives the list a real scrollport when capped.
+        className="grid max-h-[min(90dvh,40rem)] w-full max-w-lg min-h-0 touch-auto grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden rounded-2xl border border-slate-200 bg-white text-charcoal shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
@@ -203,8 +294,12 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
           />
         </div>
 
-        {/* min-h-0 is required so flex-1 can shrink inside max-h and overflow-y-auto actually scrolls */}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 space-y-3 [-webkit-overflow-scrolling:touch]">
+        {/* Sole scroll container: explicit max-h (header+range+footer ≈ 10rem) so iOS always gets a scrollport. */}
+        <div
+          ref={scrollRef}
+          data-history-scroll=""
+          className="min-h-0 max-h-[calc(min(90dvh,40rem)-10rem)] overflow-y-auto overscroll-y-none touch-pan-y px-4 py-3 sm:px-5 space-y-3 [-webkit-overflow-scrolling:touch]"
+        >
           {loading && <p className="text-sm text-charcoal/60 py-6 text-center">Loading history…</p>}
           {!loading && error && (
             <p className="text-sm text-red-600 py-6 text-center">{error}</p>
