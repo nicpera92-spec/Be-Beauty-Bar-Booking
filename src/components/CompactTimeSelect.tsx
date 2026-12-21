@@ -112,9 +112,11 @@ export default function CompactTimeSelect({
           width: pos.width,
           maxHeight: pos.maxHeight,
         }}
-        className={`z-[60] overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg ${menuClassName}`}
+        className={`z-[60] overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] rounded-lg border border-slate-200 bg-white py-1 shadow-lg ${menuClassName}`}
         data-compact-time-menu=""
         onMouseDown={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
       >
         {options.map((t) => {
           const selected = t === value;
