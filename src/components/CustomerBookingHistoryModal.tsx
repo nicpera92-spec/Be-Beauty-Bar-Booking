@@ -7,7 +7,7 @@ import {
   HISTORY_RANGE_OPTIONS,
   type HistoryRangeKey,
   parseHistoryRange,
-} from "@/lib/customerHistory";
+} from "@/lib/customerHistoryRange";
 
 export type CustomerHistoryTarget = {
   bookingId?: string;
