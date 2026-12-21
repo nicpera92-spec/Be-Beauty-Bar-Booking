@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
+import CompactTimeSelect from "@/components/CompactTimeSelect";
 
 /** Time-off starts/ends in 15-minute steps (09:00, 09:15, 09:30, 09:45, …). */
 const TIME_OPTIONS: string[] = [];
@@ -58,7 +59,11 @@ export default function CalendarTimeOffAdd({
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+      const target = e.target as Node | null;
+      if (!target) return;
+      // Compact time menus portal to document.body — don't treat them as outside.
+      if (target instanceof Element && target.closest("[data-compact-time-menu]")) return;
+      if (panelRef.current && !panelRef.current.contains(target)) {
         setOpen(false);
       }
     };
@@ -148,17 +153,12 @@ export default function CalendarTimeOffAdd({
                   }}
                   className={fieldClass}
                 />
-                <select
+                <CompactTimeSelect
                   value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className={fieldClass}
-                >
-                  {TIME_OPTIONS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                  options={TIME_OPTIONS}
+                  onChange={setStartTime}
+                  aria-label="Start time"
+                />
               </div>
             </div>
 
@@ -172,17 +172,12 @@ export default function CalendarTimeOffAdd({
                   onChange={(e) => setEndDate(e.target.value)}
                   className={fieldClass}
                 />
-                <select
+                <CompactTimeSelect
                   value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className={fieldClass}
-                >
-                  {TIME_OPTIONS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                  options={TIME_OPTIONS}
+                  onChange={setEndTime}
+                  aria-label="End time"
+                />
               </div>
             </div>
           </div>
