@@ -16,7 +16,22 @@ type CompactTimeSelectProps = {
 
 type MenuPos = { top: number; left: number; width: number; maxHeight: number };
 
-/** Compact time picker: one-line trigger + small scrollable popup (not native select). */
+function samePos(a: MenuPos | null, b: MenuPos): boolean {
+  if (!a) return false;
+  return (
+    a.top === b.top &&
+    a.left === b.left &&
+    a.width === b.width &&
+    a.maxHeight === b.maxHeight
+  );
+}
+
+/**
+ * Compact time picker: one-line trigger + small scrollable popup (not native select).
+ *
+ * Important: do not re-run scrollIntoView on every scroll/reposition — a capture-phase
+ * window scroll listener + scrollIntoView caused the list to rubber-band on mobile.
+ */
 export default function CompactTimeSelect({
   value,
   options,
@@ -31,6 +46,7 @@ export default function CompactTimeSelect({
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const centeredForOpenRef = useRef(false);
   const listId = useId();
 
   const updatePos = () => {
@@ -38,27 +54,42 @@ export default function CompactTimeSelect({
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
     const gap = 4;
-    const preferredMax = 192; // ~max-h-48
+    const preferredMax = 224; // ~max-h-56 — short enough for a popover, tall enough to scroll
     const spaceBelow = window.innerHeight - rect.bottom - gap - 8;
     const spaceAbove = rect.top - gap - 8;
     const openUp = spaceBelow < 120 && spaceAbove > spaceBelow;
-    const maxHeight = Math.min(preferredMax, Math.max(96, openUp ? spaceAbove : spaceBelow));
+    const maxHeight = Math.min(preferredMax, Math.max(120, openUp ? spaceAbove : spaceBelow));
     const top = openUp ? rect.top - gap - maxHeight : rect.bottom + gap;
-    setPos({
+    const next: MenuPos = {
       top,
       left: rect.left,
-      width: rect.width,
+      width: Math.max(rect.width, 96),
       maxHeight,
-    });
+    };
+    setPos((prev) => (samePos(prev, next) ? prev : next));
   };
 
   useLayoutEffect(() => {
     if (!open) {
       setPos(null);
+      centeredForOpenRef.current = false;
       return;
     }
     updatePos();
-    const onReposition = () => updatePos();
+    const onReposition = (e: Event) => {
+      // Ignore scrolls that happen inside the listbox itself — otherwise every
+      // wheel/touch scroll updates `pos` and used to snap the list back.
+      const target = e.target;
+      if (
+        e.type === "scroll" &&
+        listRef.current &&
+        target instanceof Node &&
+        (target === listRef.current || listRef.current.contains(target))
+      ) {
+        return;
+      }
+      updatePos();
+    };
     window.addEventListener("resize", onReposition);
     window.addEventListener("scroll", onReposition, true);
     return () => {
@@ -89,11 +120,46 @@ export default function CompactTimeSelect({
     };
   }, [open]);
 
+  // Center the selected option once when the menu opens — never on subsequent scrolls.
   useEffect(() => {
-    if (!open || !listRef.current) return;
+    if (!open || !pos || !listRef.current || centeredForOpenRef.current) return;
+    centeredForOpenRef.current = true;
     const selected = listRef.current.querySelector<HTMLElement>('[aria-selected="true"]');
-    selected?.scrollIntoView({ block: "center" });
-  }, [open, value, pos]);
+    if (!selected) return;
+    // Set scrollTop directly so we don't fire a bubbling scroll that parents react to.
+    const list = listRef.current;
+    const selectedTop = selected.offsetTop;
+    const selectedHeight = selected.offsetHeight;
+    list.scrollTop = Math.max(0, selectedTop - list.clientHeight / 2 + selectedHeight / 2);
+  }, [open, pos]);
+
+  // Keep wheel / touch scrolling on the listbox; don't let parent panels steal it.
+  useEffect(() => {
+    if (!open) return;
+    const list = listRef.current;
+    if (!list) return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.stopPropagation();
+      const { scrollTop, scrollHeight, clientHeight } = list;
+      const atTop = scrollTop <= 0 && e.deltaY < 0;
+      const atBottom = scrollTop + clientHeight >= scrollHeight - 1 && e.deltaY > 0;
+      if (atTop || atBottom) {
+        e.preventDefault();
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      e.stopPropagation();
+    };
+
+    list.addEventListener("wheel", onWheel, { passive: false });
+    list.addEventListener("touchmove", onTouchMove, { passive: true });
+    return () => {
+      list.removeEventListener("wheel", onWheel);
+      list.removeEventListener("touchmove", onTouchMove);
+    };
+  }, [open, pos]);
 
   const menu =
     open &&
@@ -105,37 +171,45 @@ export default function CompactTimeSelect({
         id={listId}
         role="listbox"
         aria-label={ariaLabel}
+        data-compact-time-menu=""
         style={{
           position: "fixed",
           top: pos.top,
           left: pos.left,
           width: pos.width,
           maxHeight: pos.maxHeight,
+          height: pos.maxHeight,
+          WebkitOverflowScrolling: "touch",
+          overscrollBehavior: "contain",
+          touchAction: "pan-y",
         }}
-        className={`z-[60] overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] rounded-lg border border-slate-200 bg-white py-1 shadow-lg ${menuClassName}`}
-        data-compact-time-menu=""
+        className={`z-[60] overflow-y-auto overscroll-y-contain rounded-lg border border-slate-200 bg-white py-1 shadow-lg ${menuClassName}`}
         onMouseDown={(e) => e.stopPropagation()}
-        onWheel={(e) => e.stopPropagation()}
-        onTouchMove={(e) => e.stopPropagation()}
       >
         {options.map((t) => {
           const selected = t === value;
           return (
-            <li key={t} role="option" aria-selected={selected}>
-              <button
-                type="button"
+            <li key={t} role="presentation">
+              {/*
+                Use a div (not <button>) so iOS Safari can pan-scroll the list —
+                nested buttons commonly eat touch and only rubber-band.
+              */}
+              <div
+                role="option"
+                aria-selected={selected}
+                tabIndex={-1}
                 onClick={() => {
                   onChange(t);
                   setOpen(false);
                 }}
-                className={`w-full px-3 py-1.5 text-left text-sm tabular-nums transition ${
+                className={`w-full cursor-pointer px-3 py-1.5 text-left text-sm tabular-nums transition select-none ${
                   selected
                     ? "bg-navy/10 text-navy font-medium"
                     : "text-charcoal hover:bg-slate-50"
                 }`}
               >
                 {t}
-              </button>
+              </div>
             </li>
           );
         })}
