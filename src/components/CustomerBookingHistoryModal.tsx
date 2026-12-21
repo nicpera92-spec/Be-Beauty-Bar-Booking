@@ -3,6 +3,11 @@
 import { useEffect, useId, useState } from "react";
 import { formatBookingDateFriendly, formatCurrency, formatMadeAt } from "@/lib/format";
 import { cancelledByInlinePhrase } from "@/lib/cancelledBy";
+import {
+  HISTORY_RANGE_OPTIONS,
+  type HistoryRangeKey,
+  parseHistoryRange,
+} from "@/lib/customerHistoryRange";
 
 export type CustomerHistoryTarget = {
   bookingId?: string;
@@ -22,6 +27,7 @@ type HistoryBooking = {
   customerCancelledAt: string | null;
   customerName: string;
   serviceName: string;
+  serviceCategory?: string | null;
   technicianName: string;
   depositAmount: number;
   rescheduleCount: number;
@@ -50,12 +56,32 @@ function statusClass(status: string): string {
   return "bg-slate-100 text-slate-700";
 }
 
+function categoryLabel(category: string | null | undefined): string | null {
+  if (!category?.trim()) return null;
+  return category
+    .trim()
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
 export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onClose }: Props) {
   const titleId = useId();
+  const rangeId = useId();
+  const [range, setRange] = useState<HistoryRangeKey>("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bookings, setBookings] = useState<HistoryBooking[]>([]);
   const [resolvedName, setResolvedName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setRange("all");
+      return;
+    }
+    setRange("all");
+  }, [open, target?.bookingId, target?.customerEmail, target?.customerPhone, target?.customerName]);
 
   useEffect(() => {
     if (!open || !target) return;
@@ -70,6 +96,8 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
     if (target.bookingId) params.set("bookingId", target.bookingId);
     if (target.customerEmail) params.set("email", target.customerEmail);
     if (target.customerPhone) params.set("phone", target.customerPhone);
+    if (target.customerName) params.set("name", target.customerName);
+    params.set("range", range);
 
     fetch(`/api/admin/customers/history?${params.toString()}`, {
       headers: getAuthHeaders(),
@@ -97,7 +125,7 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
       });
 
     return () => controller.abort();
-  }, [open, target, getAuthHeaders]);
+  }, [open, target, getAuthHeaders, range]);
 
   useEffect(() => {
     if (!open) return;
@@ -112,6 +140,7 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
 
   const displayName = resolvedName || target.customerName;
   const contactBits = [target.customerPhone, target.customerEmail].filter(Boolean);
+  const canMatch = Boolean(target.customerEmail || target.customerPhone || target.customerName);
 
   return (
     <div
@@ -146,6 +175,24 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
           </button>
         </div>
 
+        <div className="shrink-0 flex items-center gap-2 border-b border-slate-100 px-4 py-2.5 sm:px-5">
+          <label htmlFor={rangeId} className="text-xs text-charcoal/60 shrink-0">
+            Time range
+          </label>
+          <select
+            id={rangeId}
+            value={range}
+            onChange={(e) => setRange(parseHistoryRange(e.target.value))}
+            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-navy/20"
+          >
+            {HISTORY_RANGE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="flex-1 overflow-y-auto px-4 py-3 sm:px-5 space-y-3">
           {loading && <p className="text-sm text-charcoal/60 py-6 text-center">Loading history…</p>}
           {!loading && error && (
@@ -153,52 +200,58 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
           )}
           {!loading && !error && bookings.length === 0 && (
             <p className="text-sm text-charcoal/60 py-6 text-center">
-              {target.customerEmail || target.customerPhone
-                ? "No other bookings found for this customer."
-                : "This booking has no email or phone, so history can’t be matched."}
+              {canMatch
+                ? range === "all"
+                  ? "No bookings found for this customer."
+                  : "No bookings found in this time range."
+                : "This booking has no email, phone, or name, so history can’t be matched."}
             </p>
           )}
           {!loading &&
             !error &&
-            bookings.map((b) => (
-              <div
-                key={b.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-1.5"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-charcoal text-sm">
-                    {formatBookingDateFriendly(b.date)} · {b.startTime}–{b.endTime}
-                  </span>
-                  <span className={`text-[11px] px-2 py-0.5 rounded shrink-0 ${statusClass(b.status)}`}>
-                    {statusLabel(b.status)}
-                  </span>
+            bookings.map((b) => {
+              const category = categoryLabel(b.serviceCategory);
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-charcoal text-sm">
+                      {formatBookingDateFriendly(b.date)} · {b.startTime}–{b.endTime}
+                    </span>
+                    <span className={`text-[11px] px-2 py-0.5 rounded shrink-0 ${statusClass(b.status)}`}>
+                      {statusLabel(b.status)}
+                    </span>
+                  </div>
+                  <p className="text-sm text-charcoal/80">
+                    {b.serviceName}
+                    {category ? ` · ${category}` : ""}
+                    {b.technicianName ? ` · ${b.technicianName}` : ""}
+                    {` · ${formatCurrency(b.depositAmount)} deposit`}
+                  </p>
+                  {b.status === "cancelled" && (
+                    <p className="text-xs text-charcoal/55">
+                      {cancelledByInlinePhrase(b.cancelledBy, b.customerCancelledAt)}
+                    </p>
+                  )}
+                  {b.rescheduleCount > 0 && b.rescheduledAt && (
+                    <p className="text-xs text-charcoal/55">
+                      Rescheduled {b.rescheduleCount === 1 ? "once" : `${b.rescheduleCount} times`} · last{" "}
+                      {formatMadeAt(b.rescheduledAt)}
+                    </p>
+                  )}
+                  {b.createdAt && (
+                    <p className="text-xs text-charcoal/45">Booked on {formatMadeAt(b.createdAt)}</p>
+                  )}
+                  {b.notes?.trim() && (
+                    <p className="text-sm text-navy italic border-l-2 border-navy/30 pl-2 mt-1">
+                      📝 {b.notes.trim()}
+                    </p>
+                  )}
                 </div>
-                <p className="text-sm text-charcoal/80">
-                  {b.serviceName}
-                  {b.technicianName ? ` · ${b.technicianName}` : ""}
-                  {` · ${formatCurrency(b.depositAmount)} deposit`}
-                </p>
-                {b.status === "cancelled" && (
-                  <p className="text-xs text-charcoal/55">
-                    {cancelledByInlinePhrase(b.cancelledBy, b.customerCancelledAt)}
-                  </p>
-                )}
-                {b.rescheduleCount > 0 && b.rescheduledAt && (
-                  <p className="text-xs text-charcoal/55">
-                    Rescheduled {b.rescheduleCount === 1 ? "once" : `${b.rescheduleCount} times`} · last{" "}
-                    {formatMadeAt(b.rescheduledAt)}
-                  </p>
-                )}
-                {b.createdAt && (
-                  <p className="text-xs text-charcoal/45">Booked on {formatMadeAt(b.createdAt)}</p>
-                )}
-                {b.notes?.trim() && (
-                  <p className="text-sm text-navy italic border-l-2 border-navy/30 pl-2 mt-1">
-                    📝 {b.notes.trim()}
-                  </p>
-                )}
-              </div>
-            ))}
+              );
+            })}
         </div>
 
         <div className="shrink-0 border-t border-slate-200 px-4 py-3 sm:px-5 flex justify-end">
