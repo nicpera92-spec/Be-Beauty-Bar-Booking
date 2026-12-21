@@ -19,6 +19,10 @@ function getAuthHeaders(): Record<string, string> {
 
 import { CopyPhoneButton } from "@/components/CopyPhoneButton";
 import { RescheduledNote } from "@/components/RescheduledNote";
+import {
+  CustomerBookingHistoryModal,
+  type CustomerHistoryTarget,
+} from "@/components/CustomerBookingHistoryModal";
 import { cancelledByInlinePhrase } from "@/lib/cancelledBy";
 
 type Booking = {
@@ -133,6 +137,7 @@ export default function AdminPage() {
   const [monthFilter] = useState<string>("all"); // bookings list shows all time
   const [staffRole, setStaffRole] = useState<"master" | "technician">("master");
   const [staffName, setStaffName] = useState<string | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<CustomerHistoryTarget | null>(null);
 
   useEffect(() => {
     const t = typeof window !== "undefined" ? sessionStorage.getItem(ADMIN_TOKEN_KEY) : null;
@@ -723,6 +728,14 @@ export default function AdminPage() {
                 getAuthHeaders={getAuthHeaders}
                 onUpdate={refreshBookings}
                 readOnly={statusFilter === "cancelled"}
+                onOpenHistory={() =>
+                  setHistoryTarget({
+                    bookingId: b.id,
+                    customerName: b.customerName,
+                    customerEmail: b.customerEmail,
+                    customerPhone: b.customerPhone,
+                  })
+                }
               />
             ))}
 
@@ -752,6 +765,13 @@ export default function AdminPage() {
           </div>
         )}
       </section>
+
+      <CustomerBookingHistoryModal
+        open={historyTarget !== null}
+        target={historyTarget}
+        getAuthHeaders={getAuthHeaders}
+        onClose={() => setHistoryTarget(null)}
+      />
     </div>
   );
 }
@@ -858,11 +878,13 @@ function AdminBookingRow({
   getAuthHeaders,
   onUpdate,
   readOnly = false,
+  onOpenHistory,
 }: {
   booking: Booking;
   getAuthHeaders: () => Record<string, string>;
   onUpdate: () => void;
   readOnly?: boolean;
+  onOpenHistory: () => void;
 }) {
   const [updating, setUpdating] = useState(false);
   const [refunding, setRefunding] = useState<"deposit" | "balance" | null>(null);
@@ -943,8 +965,20 @@ function AdminBookingRow({
     !booking.balanceRefundedAt;
 
   return (
-    <div className={`flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border bg-white ${readOnly ? "border-slate-100 bg-slate-50/50" : "border-slate-200"}`}>
-      <div>
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onOpenHistory}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenHistory();
+        }
+      }}
+      title="View customer booking history"
+      className={`flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border bg-white cursor-pointer hover:border-navy/30 transition ${readOnly ? "border-slate-100 bg-slate-50/50" : "border-slate-200"}`}
+    >
+      <div className="min-w-0 flex-1">
         <p className="font-medium text-charcoal">
           {booking.service.name} · {formatBookingDateFriendly(booking.date)} {booking.startTime}–{booking.endTime}
           {booking.technician?.name && (
@@ -987,7 +1021,7 @@ function AdminBookingRow({
         )}
       </div>
       {readOnly ? (
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
             onClick={() => {
@@ -1008,7 +1042,7 @@ function AdminBookingRow({
           </button>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-2 items-center">
+        <div className="flex flex-wrap gap-2 items-center" onClick={(e) => e.stopPropagation()}>
           {canRefundDeposit && (
             <button
               type="button"

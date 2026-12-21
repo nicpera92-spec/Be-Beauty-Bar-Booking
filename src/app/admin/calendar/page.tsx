@@ -6,6 +6,10 @@ import { format, startOfWeek, endOfWeek, eachDayOfInterval, parse, endOfMonth, s
 import { formatCurrency } from "@/lib/format";
 import { CopyPhoneButton } from "@/components/CopyPhoneButton";
 import { RescheduledNote } from "@/components/RescheduledNote";
+import {
+  CustomerBookingHistoryModal,
+  type CustomerHistoryTarget,
+} from "@/components/CustomerBookingHistoryModal";
 import CalendarTimeOffAdd from "@/components/CalendarTimeOffAdd";
 import CalendarWorkingHoursEdit from "@/components/CalendarWorkingHoursEdit";
 import { getCustomerBookableRange } from "@/lib/booking-calendar-range";
@@ -82,6 +86,7 @@ export default function AdminCalendarPage() {
   const [scrollRequest, setScrollRequest] = useState(0);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<CustomerHistoryTarget | null>(null);
   /** Months hidden from the public booking date picker (yyyy-MM). Owner-only control. */
   const [hiddenBookingMonths, setHiddenBookingMonths] = useState<string[]>([]);
   const [savingMonthKey, setSavingMonthKey] = useState<string | null>(null);
@@ -775,11 +780,36 @@ export default function AdminCalendarPage() {
                       {group.bookings.map((booking) => (
                         <div
                           key={booking.id}
-                          className="relative flex flex-wrap items-center justify-between gap-4 p-4 pr-10 rounded-lg border border-slate-200 bg-slate-50"
+                          role="button"
+                          tabIndex={0}
+                          onClick={() =>
+                            setHistoryTarget({
+                              bookingId: booking.id,
+                              customerName: booking.customerName,
+                              customerEmail: booking.customerEmail,
+                              customerPhone: booking.customerPhone,
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setHistoryTarget({
+                                bookingId: booking.id,
+                                customerName: booking.customerName,
+                                customerEmail: booking.customerEmail,
+                                customerPhone: booking.customerPhone,
+                              });
+                            }
+                          }}
+                          title="View customer booking history"
+                          className="relative flex flex-wrap items-center justify-between gap-4 p-4 pr-10 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer hover:border-navy/30 hover:bg-slate-100/80 transition"
                         >
                         <button
                           type="button"
-                          onClick={() => cancelBooking(booking.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            cancelBooking(booking.id);
+                          }}
                           disabled={cancellingId === booking.id}
                           aria-label="Cancel booking"
                           title="Cancel booking"
@@ -826,7 +856,10 @@ export default function AdminCalendarPage() {
                           {booking.status === "pending_deposit" && (
                             <button
                               type="button"
-                              onClick={() => confirmDeposit(booking.id)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                confirmDeposit(booking.id);
+                              }}
                               disabled={confirmingId === booking.id}
                               className="mt-3 px-3 py-1.5 rounded-lg bg-navy text-white text-sm font-medium hover:bg-navy-light disabled:opacity-50 transition"
                             >
@@ -863,6 +896,13 @@ export default function AdminCalendarPage() {
           )}
         </div>
       </div>
+
+      <CustomerBookingHistoryModal
+        open={historyTarget !== null}
+        target={historyTarget}
+        getAuthHeaders={getAuthHeaders}
+        onClose={() => setHistoryTarget(null)}
+      />
     </div>
   );
 }

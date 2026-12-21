@@ -1,0 +1,216 @@
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import { formatBookingDateFriendly, formatCurrency, formatMadeAt } from "@/lib/format";
+import { cancelledByInlinePhrase } from "@/lib/cancelledBy";
+
+export type CustomerHistoryTarget = {
+  bookingId?: string;
+  customerName: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
+};
+
+type HistoryBooking = {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+  notes: string | null;
+  cancelledBy: string | null;
+  customerCancelledAt: string | null;
+  customerName: string;
+  serviceName: string;
+  technicianName: string;
+  depositAmount: number;
+  rescheduleCount: number;
+  rescheduledAt: string | null;
+  createdAt: string;
+};
+
+type Props = {
+  open: boolean;
+  target: CustomerHistoryTarget | null;
+  getAuthHeaders: () => Record<string, string>;
+  onClose: () => void;
+};
+
+function statusLabel(status: string): string {
+  if (status === "confirmed") return "Confirmed";
+  if (status === "pending_deposit") return "Pending deposit";
+  if (status === "cancelled") return "Cancelled";
+  return status;
+}
+
+function statusClass(status: string): string {
+  if (status === "confirmed") return "bg-green-100 text-green-800";
+  if (status === "pending_deposit") return "bg-amber-100 text-amber-800";
+  if (status === "cancelled") return "bg-slate-200 text-slate-700";
+  return "bg-slate-100 text-slate-700";
+}
+
+export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onClose }: Props) {
+  const titleId = useId();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [bookings, setBookings] = useState<HistoryBooking[]>([]);
+  const [resolvedName, setResolvedName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !target) return;
+
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    setBookings([]);
+    setResolvedName(target.customerName);
+
+    const params = new URLSearchParams();
+    if (target.bookingId) params.set("bookingId", target.bookingId);
+    if (target.customerEmail) params.set("email", target.customerEmail);
+    if (target.customerPhone) params.set("phone", target.customerPhone);
+
+    fetch(`/api/admin/customers/history?${params.toString()}`, {
+      headers: getAuthHeaders(),
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error || "Could not load history");
+        return data as {
+          customerName?: string | null;
+          bookings?: HistoryBooking[];
+        };
+      })
+      .then((data) => {
+        setBookings(Array.isArray(data.bookings) ? data.bookings : []);
+        if (data.customerName) setResolvedName(data.customerName);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : "Could not load history");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [open, target, getAuthHeaders]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open || !target) return null;
+
+  const displayName = resolvedName || target.customerName;
+  const contactBits = [target.customerPhone, target.customerEmail].filter(Boolean);
+
+  return (
+    <div
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#16233b]/45 p-3 sm:p-4 backdrop-blur-sm"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="flex max-h-[min(90dvh,40rem)] w-full max-w-lg flex-col rounded-2xl border border-slate-200 bg-white text-charcoal shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-lg font-semibold text-navy truncate">
+              {displayName}
+            </h2>
+            <p className="text-xs text-charcoal/60 mt-0.5">
+              Booking history
+              {contactBits.length > 0 ? ` · ${contactBits.join(" · ")}` : ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="shrink-0 rounded-lg px-2 py-1 text-charcoal/55 hover:bg-slate-100 hover:text-charcoal"
+            aria-label="Close"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 py-3 sm:px-5 space-y-3">
+          {loading && <p className="text-sm text-charcoal/60 py-6 text-center">Loading history…</p>}
+          {!loading && error && (
+            <p className="text-sm text-red-600 py-6 text-center">{error}</p>
+          )}
+          {!loading && !error && bookings.length === 0 && (
+            <p className="text-sm text-charcoal/60 py-6 text-center">
+              {target.customerEmail || target.customerPhone
+                ? "No other bookings found for this customer."
+                : "This booking has no email or phone, so history can’t be matched."}
+            </p>
+          )}
+          {!loading &&
+            !error &&
+            bookings.map((b) => (
+              <div
+                key={b.id}
+                className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-1.5"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-charcoal text-sm">
+                    {formatBookingDateFriendly(b.date)} · {b.startTime}–{b.endTime}
+                  </span>
+                  <span className={`text-[11px] px-2 py-0.5 rounded shrink-0 ${statusClass(b.status)}`}>
+                    {statusLabel(b.status)}
+                  </span>
+                </div>
+                <p className="text-sm text-charcoal/80">
+                  {b.serviceName}
+                  {b.technicianName ? ` · ${b.technicianName}` : ""}
+                  {` · ${formatCurrency(b.depositAmount)} deposit`}
+                </p>
+                {b.status === "cancelled" && (
+                  <p className="text-xs text-charcoal/55">
+                    {cancelledByInlinePhrase(b.cancelledBy, b.customerCancelledAt)}
+                  </p>
+                )}
+                {b.rescheduleCount > 0 && b.rescheduledAt && (
+                  <p className="text-xs text-charcoal/55">
+                    Rescheduled {b.rescheduleCount === 1 ? "once" : `${b.rescheduleCount} times`} · last{" "}
+                    {formatMadeAt(b.rescheduledAt)}
+                  </p>
+                )}
+                {b.createdAt && (
+                  <p className="text-xs text-charcoal/45">Booked on {formatMadeAt(b.createdAt)}</p>
+                )}
+                {b.notes?.trim() && (
+                  <p className="text-sm text-navy italic border-l-2 border-navy/30 pl-2 mt-1">
+                    📝 {b.notes.trim()}
+                  </p>
+                )}
+              </div>
+            ))}
+        </div>
+
+        <div className="shrink-0 border-t border-slate-200 px-4 py-3 sm:px-5 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm text-charcoal hover:bg-slate-50"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
