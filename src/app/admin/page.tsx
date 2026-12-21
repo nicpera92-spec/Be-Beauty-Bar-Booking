@@ -964,6 +964,9 @@ function AdminBookingRow({
     booking.stripeBalancePaymentIntentId &&
     !booking.balanceRefundedAt;
 
+  const actionBtn =
+    "shrink-0 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap disabled:opacity-50 touch-manipulation min-h-[32px]";
+
   return (
     <div
       role="button"
@@ -976,16 +979,23 @@ function AdminBookingRow({
         }
       }}
       title="View customer booking history"
-      className={`flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border bg-white cursor-pointer hover:border-navy/30 transition ${readOnly ? "border-slate-100 bg-slate-50/50" : "border-slate-200"}`}
+      className={`flex flex-col gap-2.5 p-3 sm:p-4 rounded-xl border bg-white cursor-pointer hover:border-navy/30 transition sm:flex-row sm:items-start sm:justify-between sm:gap-3 ${readOnly ? "border-slate-100 bg-slate-50/50" : "border-slate-200"}`}
     >
-      <div className="min-w-0 flex-1">
-        <p className="font-medium text-charcoal">
-          {booking.service.name} · {formatBookingDateFriendly(booking.date)} {booking.startTime}–{booking.endTime}
+      <div className="min-w-0 w-full sm:flex-1">
+        <p className="font-medium text-charcoal text-[15px] sm:text-base leading-snug">
+          <span className="break-words">{booking.service.name}</span>
+          <span className="text-charcoal/35"> · </span>
+          <span className="whitespace-nowrap">
+            {formatBookingDateFriendly(booking.date)} {booking.startTime}–{booking.endTime}
+          </span>
           {booking.technician?.name && (
-            <span className="text-charcoal/60 font-normal"> · {booking.technician.name}</span>
+            <span className="text-charcoal/60 font-normal">
+              {" "}
+              · {booking.technician.name}
+            </span>
           )}
         </p>
-        <p className="text-sm text-charcoal/60">
+        <p className="text-sm text-charcoal/60 mt-0.5 leading-snug">
           {booking.customerName} ·{" "}
           {booking.customerPhone ? (
             <CopyPhoneButton phone={booking.customerPhone} />
@@ -1012,16 +1022,19 @@ function AdminBookingRow({
         )}
         <RescheduledNote booking={booking} />
         {booking.notes && booking.notes.trim() && (
-          <p className="text-sm text-navy mt-2 italic">
+          <p className="text-sm text-navy mt-1.5 italic">
             📝 Special request: {booking.notes}
           </p>
         )}
         {refundError && (
-          <p className="text-sm text-red-600 mt-2">{refundError}</p>
+          <p className="text-sm text-red-600 mt-1.5">{refundError}</p>
         )}
       </div>
       {readOnly ? (
-        <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end sm:shrink-0"
+          onClick={(e) => e.stopPropagation()}
+        >
           <button
             type="button"
             onClick={() => {
@@ -1036,19 +1049,22 @@ function AdminBookingRow({
                 .finally(() => setUpdating(false));
             }}
             disabled={updating}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 text-charcoal/70 text-sm hover:bg-slate-100 disabled:opacity-50"
+            className={`${actionBtn} border border-slate-200 text-charcoal/70 hover:bg-slate-100`}
           >
             Remove
           </button>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-2 items-center" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end sm:shrink-0"
+          onClick={(e) => e.stopPropagation()}
+        >
           {canRefundDeposit && (
             <button
               type="button"
               onClick={() => refund("deposit")}
               disabled={updating || refunding !== null}
-              className="px-3 py-1.5 rounded-lg border border-amber-200 text-amber-700 text-sm hover:bg-amber-50 disabled:opacity-50"
+              className={`${actionBtn} border border-amber-200 text-amber-700 hover:bg-amber-50`}
             >
               {refunding === "deposit" ? "Refunding…" : "Refund deposit"}
             </button>
@@ -1058,7 +1074,7 @@ function AdminBookingRow({
               type="button"
               onClick={() => refund("balance")}
               disabled={updating || refunding !== null}
-              className="px-3 py-1.5 rounded-lg border border-amber-200 text-amber-700 text-sm hover:bg-amber-50 disabled:opacity-50"
+              className={`${actionBtn} border border-amber-200 text-amber-700 hover:bg-amber-50`}
             >
               {refunding === "balance" ? "Refunding…" : "Refund balance"}
             </button>
@@ -1068,7 +1084,7 @@ function AdminBookingRow({
               type="button"
               onClick={confirmDeposit}
               disabled={updating}
-              className="px-3 py-1.5 rounded-lg bg-navy text-white text-sm font-medium hover:bg-navy-light disabled:opacity-50"
+              className={`${actionBtn} bg-navy text-white hover:bg-navy-light`}
             >
               Mark deposit paid
             </button>
@@ -1083,7 +1099,7 @@ function AdminBookingRow({
                   ? "They won't be sent review requests. Click to allow them again."
                   : "Mark that they've left a Google review, so they're never asked again."
               }
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-charcoal/70 text-sm hover:bg-slate-50 disabled:opacity-50"
+              className={`${actionBtn} border border-slate-200 text-charcoal/70 hover:bg-slate-50`}
             >
               {reviewed ? "Undo reviewed" : "Mark reviewed"}
             </button>
@@ -1093,7 +1109,7 @@ function AdminBookingRow({
               type="button"
               onClick={cancel}
               disabled={updating}
-              className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 text-sm hover:bg-red-50 disabled:opacity-50"
+              className={`${actionBtn} border border-red-200 text-red-600 hover:bg-red-50`}
             >
               Cancel
             </button>
