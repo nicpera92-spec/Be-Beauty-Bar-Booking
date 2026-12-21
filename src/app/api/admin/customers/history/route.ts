@@ -1,45 +1,53 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyAdminRequest } from "@/lib/auth";
-import { normalizeContactEmail, normalizeContactPhone } from "@/lib/rebookReminder";
+import {
+  CUSTOMER_HISTORY_LIMIT,
+  bookingMatchesHistoryFilter,
+  buildHistoryFilter,
+  historyRangeStartDate,
+  parseHistoryRange,
+  phoneLookupVariants,
+  type CustomerHistoryFilter,
+} from "@/lib/customerHistory";
 
 export const dynamic = "force-dynamic";
 
-const HISTORY_LIMIT = 50;
-
-type ContactFilter = {
-  email: string | null;
-  phone: string | null;
-};
-
-function contactFromParams(emailRaw: string | null, phoneRaw: string | null): ContactFilter | null {
-  const email = normalizeContactEmail(emailRaw);
-  const phone = normalizeContactPhone(phoneRaw);
-  if (!email && !phone) return null;
-  return { email, phone };
+function prismaContactOr(filter: CustomerHistoryFilter): Array<Record<string, unknown>> {
+  const or: Array<Record<string, unknown>> = [];
+  if (filter.email) {
+    or.push({ customerEmail: { equals: filter.email, mode: "insensitive" } });
+  }
+  for (const variant of phoneLookupVariants(filter.phone)) {
+    or.push({ customerPhone: variant });
+    or.push({ customerPhone: { contains: variant.replace(/^\+/, "") } });
+  }
+  if (filter.name) {
+    or.push({ customerName: { equals: filter.name, mode: "insensitive" } });
+    // First token catches spacing/casing variants; in-memory normalize does the exact match.
+    const firstToken = filter.name.split(" ")[0];
+    if (firstToken && firstToken.length >= 2) {
+      or.push({ customerName: { contains: firstToken, mode: "insensitive" } });
+    }
+  }
+  return or;
 }
 
-function bookingMatchesFilter(
-  booking: { customerEmail: string | null; customerPhone: string | null },
-  filter: ContactFilter
-): boolean {
-  const email = normalizeContactEmail(booking.customerEmail);
-  if (filter.email && email && email === filter.email) return true;
-  const phone = normalizeContactPhone(booking.customerPhone);
-  if (filter.phone && phone && phone === filter.phone) return true;
-  return false;
-}
-
-/** Admin: past/upcoming bookings for a customer matched by email OR phone. */
+/** Admin: all service types for a customer matched by email OR phone OR exact name. */
 export async function GET(req: NextRequest) {
   const admin = await verifyAdminRequest(req);
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const bookingId = req.nextUrl.searchParams.get("bookingId")?.trim() || null;
-  let filter = contactFromParams(
-    req.nextUrl.searchParams.get("email"),
-    req.nextUrl.searchParams.get("phone")
-  );
+  const range = parseHistoryRange(req.nextUrl.searchParams.get("range"));
+  const rangeFrom = historyRangeStartDate(range);
+
+  let filter = buildHistoryFilter({
+    email: req.nextUrl.searchParams.get("email"),
+    phone: req.nextUrl.searchParams.get("phone"),
+    name: req.nextUrl.searchParams.get("name"),
+  });
+  let seedName: string | null = null;
 
   if (bookingId) {
     const seed = await prisma.booking.findUnique({
@@ -55,42 +63,57 @@ export async function GET(req: NextRequest) {
     if (admin.role === "technician" && admin.technicianId && seed.technicianId !== admin.technicianId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
-    filter = contactFromParams(seed.customerEmail, seed.customerPhone);
+    seedName = seed.customerName;
+    filter = buildHistoryFilter({
+      email: seed.customerEmail,
+      phone: seed.customerPhone,
+      name: seed.customerName,
+    });
     if (!filter) {
       return NextResponse.json({
         customerName: seed.customerName,
         customerEmail: seed.customerEmail,
         customerPhone: seed.customerPhone,
+        range,
         bookings: [],
       });
     }
   }
 
   if (!filter) {
-    return NextResponse.json({ error: "email, phone, or bookingId required" }, { status: 400 });
+    return NextResponse.json({ error: "email, phone, name, or bookingId required" }, { status: 400 });
   }
 
-  const or: Array<Record<string, unknown>> = [];
-  if (filter.email) {
-    or.push({ customerEmail: { equals: filter.email, mode: "insensitive" } });
-  }
-  if (filter.phone) {
-    or.push({ customerPhone: { not: null } });
+  const or = prismaContactOr(filter);
+  if (or.length === 0) {
+    return NextResponse.json({
+      customerName: seedName,
+      customerEmail: filter.email,
+      customerPhone: filter.phone,
+      range,
+      bookings: [],
+    });
   }
 
   const candidates = await prisma.booking.findMany({
-    where: { OR: or },
+    where: {
+      AND: [
+        { OR: or },
+        ...(rangeFrom ? [{ date: { gte: rangeFrom } }] : []),
+      ],
+    },
     include: {
-      service: { select: { name: true } },
+      service: { select: { name: true, category: true } },
       technician: { select: { name: true } },
     },
     orderBy: [{ date: "desc" }, { startTime: "desc" }],
-    take: 200,
+    // Broad enough for phone-variant false positives; final list is matched + capped.
+    take: 500,
   });
 
   const bookings = candidates
-    .filter((b) => bookingMatchesFilter(b, filter!))
-    .slice(0, HISTORY_LIMIT)
+    .filter((b) => bookingMatchesHistoryFilter(b, filter!))
+    .slice(0, CUSTOMER_HISTORY_LIMIT)
     .map((b) => ({
       id: b.id,
       date: b.date,
@@ -102,6 +125,7 @@ export async function GET(req: NextRequest) {
       customerCancelledAt: b.customerCancelledAt,
       customerName: b.customerName,
       serviceName: b.service.name,
+      serviceCategory: b.service.category,
       technicianName: b.technician.name,
       depositAmount: b.depositAmount,
       rescheduleCount: b.rescheduleCount,
@@ -109,12 +133,13 @@ export async function GET(req: NextRequest) {
       createdAt: b.createdAt,
     }));
 
-  const latestName = bookings[0]?.customerName ?? null;
+  const latestName = bookings[0]?.customerName ?? seedName;
 
   return NextResponse.json({
     customerName: latestName,
     customerEmail: filter.email,
     customerPhone: filter.phone,
+    range,
     bookings,
   });
 }
