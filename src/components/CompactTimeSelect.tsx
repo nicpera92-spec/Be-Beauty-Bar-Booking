@@ -8,6 +8,8 @@ type CompactTimeSelectProps = {
   options: string[];
   onChange: (value: string) => void;
   className?: string;
+  /** Extra classes for the portaled listbox (e.g. higher z-index over modals). */
+  menuClassName?: string;
   "aria-label"?: string;
   id?: string;
 };
@@ -20,6 +22,7 @@ export default function CompactTimeSelect({
   options,
   onChange,
   className = "",
+  menuClassName = "",
   "aria-label": ariaLabel,
   id,
 }: CompactTimeSelectProps) {
@@ -73,7 +76,10 @@ export default function CompactTimeSelect({
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKey);
@@ -106,7 +112,7 @@ export default function CompactTimeSelect({
           width: pos.width,
           maxHeight: pos.maxHeight,
         }}
-        className="z-[60] overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+        className={`z-[60] overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg ${menuClassName}`}
         data-compact-time-menu=""
         onMouseDown={(e) => e.stopPropagation()}
       >
