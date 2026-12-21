@@ -1,13 +1,23 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import CompactTimeSelect from "@/components/CompactTimeSelect";
 import { formatBookingDateFriendly, formatCurrency, formatMadeAt } from "@/lib/format";
 import { cancelledByInlinePhrase } from "@/lib/cancelledBy";
 import {
   HISTORY_RANGE_OPTIONS,
   type HistoryRangeKey,
-  parseHistoryRange,
 } from "@/lib/customerHistoryRange";
+
+const HISTORY_RANGE_LABELS = HISTORY_RANGE_OPTIONS.map((opt) => opt.label);
+
+function rangeLabel(key: HistoryRangeKey): string {
+  return HISTORY_RANGE_OPTIONS.find((opt) => opt.value === key)?.label ?? "All time";
+}
+
+function rangeFromLabel(label: string): HistoryRangeKey {
+  return HISTORY_RANGE_OPTIONS.find((opt) => opt.label === label)?.value ?? "all";
+}
 
 export type CustomerHistoryTarget = {
   bookingId?: string;
@@ -130,7 +140,10 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      // Compact dropdown owns Escape while open (portaled listbox).
+      if (document.querySelector("[data-compact-time-menu]")) return;
+      onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -179,18 +192,15 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
           <label htmlFor={rangeId} className="text-xs text-charcoal/60 shrink-0">
             Time range
           </label>
-          <select
+          <CompactTimeSelect
             id={rangeId}
-            value={range}
-            onChange={(e) => setRange(parseHistoryRange(e.target.value))}
-            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-charcoal focus:outline-none focus:ring-2 focus:ring-navy/20"
-          >
-            {HISTORY_RANGE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            className="min-w-0 flex-1"
+            menuClassName="!z-[100]"
+            value={rangeLabel(range)}
+            options={HISTORY_RANGE_LABELS}
+            onChange={(label) => setRange(rangeFromLabel(label))}
+            aria-label="Time range"
+          />
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-3 sm:px-5 space-y-3">
