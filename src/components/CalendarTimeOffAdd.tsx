@@ -3,7 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 
-const HOURS = Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, "0")}:00`);
+/** Time-off starts/ends in 15-minute steps (09:00, 09:15, 09:30, 09:45, …). */
+const TIME_OPTIONS: string[] = [];
+for (let h = 0; h < 24; h++) {
+  for (const m of [0, 15, 30, 45]) {
+    TIME_OPTIONS.push(
+      `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`
+    );
+  }
+}
 
 type CalendarTimeOffAddProps = {
   openTime: string;
@@ -145,9 +153,9 @@ export default function CalendarTimeOffAdd({
                   onChange={(e) => setStartTime(e.target.value)}
                   className={fieldClass}
                 >
-                  {HOURS.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
+                  {TIME_OPTIONS.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
                     </option>
                   ))}
                 </select>
@@ -169,9 +177,9 @@ export default function CalendarTimeOffAdd({
                   onChange={(e) => setEndTime(e.target.value)}
                   className={fieldClass}
                 >
-                  {HOURS.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
+                  {TIME_OPTIONS.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
                     </option>
                   ))}
                 </select>
