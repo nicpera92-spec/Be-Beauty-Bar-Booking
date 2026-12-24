@@ -7,6 +7,7 @@ import {
   uniqueNormalizedEmails,
   uniqueNormalizedPhones,
   BLACKLIST_BOOKING_ERROR,
+  BLACKLIST_RESCHEDULE_ERROR,
 } from "./customerBlacklist";
 
 assert.deepEqual(uniqueNormalizedEmails([" Marti@iCloud.com ", "", null]), ["marti@icloud.com"]);
@@ -67,6 +68,16 @@ assert.equal(
   BLACKLIST_BOOKING_ERROR.toLowerCase().includes("blacklist"),
   false,
   "customer booking failure stays generic"
+);
+assert.equal(
+  BLACKLIST_BOOKING_ERROR.toLowerCase().includes("please choose another"),
+  false,
+  "customer booking failure does not invite another slot"
+);
+assert.equal(
+  BLACKLIST_RESCHEDULE_ERROR.toLowerCase().includes("please choose another"),
+  false,
+  "customer reschedule failure does not invite another slot"
 );
 
 console.log("customerBlacklist.test.ts: ok");
