@@ -6,9 +6,9 @@ import {
 } from "@/lib/customerHistory";
 
 /** Shown to the customer. Ordinary booking wording, with no hint they are blocked. */
-export const BLACKLIST_BOOKING_ERROR = "This time slot is no longer available. Please choose another.";
+export const BLACKLIST_BOOKING_ERROR = "This time slot is no longer available.";
 export const BLACKLIST_WAITLIST_ERROR = "Could not join the waiting list. Please try again later.";
-export const BLACKLIST_RESCHEDULE_ERROR = "Sorry, that time is no longer available. Please choose another.";
+export const BLACKLIST_RESCHEDULE_ERROR = "Sorry, that time is no longer available.";
 export const BLACKLIST_PAYMENT_ERROR = "Payment could not be started. Please try again.";
 
 export type BlacklistContact = {
