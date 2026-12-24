@@ -301,9 +301,18 @@ export async function fulfillWaitlistEntriesWithExistingBookings(): Promise<numb
 }
 
 /** Expire past preferences and clear anyone who already booked a wanted date. */
+/** Delete waiting-list rows whose dates have already passed. */
+export async function deleteExpiredWaitlistEntries(): Promise<number> {
+  const result = await prisma.waitingListEntry.deleteMany({
+    where: { status: "expired" },
+  });
+  return result.count;
+}
+
 export async function syncWaitlistEntries(): Promise<{ expired: number; fulfilled: number }> {
   const expired = await expirePastWaitlistEntries();
   const fulfilled = await fulfillWaitlistEntriesWithExistingBookings();
+  await deleteExpiredWaitlistEntries();
   return { expired, fulfilled };
 }
 

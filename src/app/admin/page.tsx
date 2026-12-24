@@ -433,7 +433,6 @@ export default function AdminPage() {
       if (!bookingId) return true;
       return list.findIndex((other) => other.matchedBooking?.id === bookingId) === index;
     });
-  const expiredWaitlist = inactiveWaitlist.filter((e) => e.status !== "fulfilled");
 
   const waitlistFiltered = activeWaitlist
     .filter((e) => {
@@ -619,7 +618,7 @@ export default function AdminPage() {
         {statusFilter === "waitlist" ? (
           waitlistLoading ? (
             <p className="text-charcoal/60 text-sm">Loading waiting list…</p>
-          ) : waitlistFiltered.length === 0 && inactiveWaitlist.length === 0 ? (
+          ) : waitlistFiltered.length === 0 && bookedFromWaitlist.length === 0 ? (
             <p className="text-charcoal/60 text-sm">No one on the waiting list right now.</p>
           ) : (
             <div className="space-y-3">
@@ -704,28 +703,6 @@ export default function AdminPage() {
                 </div>
               )}
 
-              {expiredWaitlist.length > 0 && (
-                <div className="pt-2">
-                  <p className="text-xs font-medium uppercase tracking-wide text-charcoal/45 mb-2">
-                    Expired / inactive
-                  </p>
-                  <div className="space-y-2 opacity-70">
-                    {expiredWaitlist.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="rounded-lg border border-slate-100 bg-slate-50 px-4 py-3 text-sm text-charcoal/70 flex justify-between gap-2"
-                      >
-                        <div>
-                          {entry.customerName} · {entry.service.name} ·{" "}
-                          {formatWaitlistDateRange(entry, formatBookingDateFriendly)}
-                          <WaitlistBookingStatus entry={entry} />
-                        </div>
-                        <span className="text-xs capitalize shrink-0">{entry.status}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           )
         ) : filtered.length === 0 ? (
