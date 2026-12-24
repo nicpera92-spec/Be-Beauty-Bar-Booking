@@ -5,13 +5,11 @@ import {
   phoneLookupVariants,
 } from "@/lib/customerHistory";
 
-/** Shown to the customer. Never mentions a blacklist. */
-export const BLACKLIST_BOOKING_ERROR =
-  "Sorry, we couldn't complete this booking. Please try another time, or contact the salon.";
+/** Shown to the customer. Ordinary booking wording, with no hint they are blocked. */
+export const BLACKLIST_BOOKING_ERROR = "This time slot is no longer available. Please choose another.";
 export const BLACKLIST_WAITLIST_ERROR = "Could not join the waiting list. Please try again later.";
-export const BLACKLIST_RESCHEDULE_ERROR = "This booking can't be changed online.";
-export const BLACKLIST_PAYMENT_ERROR =
-  "Sorry, we couldn't complete this payment. Please contact the salon.";
+export const BLACKLIST_RESCHEDULE_ERROR = "Sorry, that time is no longer available. Please choose another.";
+export const BLACKLIST_PAYMENT_ERROR = "Payment could not be started. Please try again.";
 
 export type BlacklistContact = {
   email?: string | null;
@@ -91,10 +89,20 @@ export function bookingSharesContact(
   return false;
 }
 
+function asContactList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string");
+}
+
 export async function loadBlacklistEntries() {
-  return prisma.customerBlacklist.findMany({
+  const rows = await prisma.customerBlacklist.findMany({
     orderBy: { createdAt: "desc" },
   });
+  return rows.map((row) => ({
+    ...row,
+    emails: uniqueNormalizedEmails(asContactList(row.emails)),
+    phones: uniqueNormalizedPhones(asContactList(row.phones)),
+  }));
 }
 
 export async function findBlacklistEntryForContact(contact: BlacklistContact) {
@@ -191,6 +199,11 @@ export async function blacklistCustomer(input: {
         phones: collected.phones,
       },
     });
+    saved = {
+      ...saved,
+      emails: collected.emails,
+      phones: collected.phones,
+    };
   } else {
     const [primary, ...extras] = overlapping;
     const merged = overlapping.reduce(
@@ -205,6 +218,11 @@ export async function blacklistCustomer(input: {
         phones: merged.phones,
       },
     });
+    saved = {
+      ...saved,
+      emails: merged.emails,
+      phones: merged.phones,
+    };
     if (extras.length > 0) {
       await prisma.customerBlacklist.deleteMany({
         where: { id: { in: extras.map((entry) => entry.id) } },

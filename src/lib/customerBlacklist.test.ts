@@ -6,6 +6,7 @@ import {
   mergeBlacklistContacts,
   uniqueNormalizedEmails,
   uniqueNormalizedPhones,
+  BLACKLIST_BOOKING_ERROR,
 } from "./customerBlacklist";
 
 assert.deepEqual(uniqueNormalizedEmails([" Marti@iCloud.com ", "", null]), ["marti@icloud.com"]);
@@ -60,6 +61,12 @@ assert.ok(
 assert.deepEqual(
   mergeBlacklistContacts(entry, { emails: ["alt@example.com"], phones: ["07746731363"] }),
   { emails: ["marti2007lye@icloud.com", "alt@example.com"], phones: ["+447746731363"] }
+);
+
+assert.equal(
+  BLACKLIST_BOOKING_ERROR.toLowerCase().includes("blacklist"),
+  false,
+  "customer booking failure stays generic"
 );
 
 console.log("customerBlacklist.test.ts: ok");

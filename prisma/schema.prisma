@@ -155,8 +155,8 @@ model CustomerNotificationPreference {
 model CustomerBlacklist {
   id           String   @id @default(cuid())
   customerName String
-  emails       String[] @default([])
-  phones       String[] @default([])
+  emails       Json     @default("[]")
+  phones       Json     @default("[]")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }

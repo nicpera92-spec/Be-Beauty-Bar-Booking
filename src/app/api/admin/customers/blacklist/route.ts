@@ -31,8 +31,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Only the owner can manage the blacklist" }, { status: 403 });
   }
 
-  const entries = await loadBlacklistEntries();
-  return NextResponse.json({ entries: entries.map(serialize) });
+  try {
+    const entries = await loadBlacklistEntries();
+    return NextResponse.json({ entries: entries.map(serialize) });
+  } catch (e) {
+    console.error("blacklist GET:", e);
+    return NextResponse.json({ error: "Could not load the blacklist" }, { status: 500 });
+  }
 }
 
 /** Owner: blacklist a customer by email and/or phone. */
@@ -78,7 +83,11 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ entry: serialize(entry) });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Could not blacklist this customer";
+    console.error("blacklist POST:", e);
+    const message =
+      e instanceof Error && e.message.startsWith("Add an email or phone")
+        ? e.message
+        : "Could not save the blacklist. Please try again.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
