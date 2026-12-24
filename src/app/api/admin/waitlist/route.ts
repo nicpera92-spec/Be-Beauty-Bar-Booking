@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyAdminRequest, requireMaster } from "@/lib/auth";
-import { findWaitlistBooking } from "@/lib/waitlist";
+import { findWaitlistBooking, syncWaitlistEntries } from "@/lib/waitlist";
 
 export async function GET(req: NextRequest) {
   const admin = await verifyAdminRequest(req);
@@ -12,6 +12,8 @@ export async function GET(req: NextRequest) {
   if (!master) {
     return NextResponse.json({ error: "Only the owner can view the waiting list" }, { status: 403 });
   }
+
+  await syncWaitlistEntries();
 
   const entries = await prisma.waitingListEntry.findMany({
     orderBy: [{ preferredDate: "asc" }, { createdAt: "asc" }],

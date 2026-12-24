@@ -340,6 +340,15 @@ export async function cancelBookingByCustomer(
     }
   }
 
+  const { restoreWaitlistAfterCancelledBooking } = await import("@/lib/waitlist");
+  await restoreWaitlistAfterCancelledBooking({
+    serviceId: booking.serviceId,
+    technicianId: booking.technicianId,
+    customerEmail: booking.customerEmail,
+    customerPhone: booking.customerPhone,
+    date: booking.date,
+  });
+
   const { sendCustomerCancellationEmails } = await import("@/lib/email");
   const r = await sendCustomerCancellationEmails(bookingId, {
     customer: describeRefundForCustomer(refund),

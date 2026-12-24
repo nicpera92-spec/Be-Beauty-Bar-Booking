@@ -134,7 +134,7 @@ export type WaitlistBookingCandidate = {
   createdAt: Date;
 };
 
-function sameContact(
+export function waitlistContactsMatch(
   a: { customerEmail: string | null; customerPhone: string | null },
   b: { customerEmail: string | null; customerPhone: string | null }
 ): boolean {
@@ -146,43 +146,62 @@ function sameContact(
   return Boolean(phoneA && phoneB && phoneA === phoneB);
 }
 
-/**
- * The booking a waitlisted customer made for one of their wanted dates (same technician,
- * made after joining the list). Prefers a live booking over a cancelled one, then the earliest.
- */
-export function findWaitlistBooking<T extends WaitlistBookingCandidate>(
-  entry: WaitlistDatePreference & {
-    technicianId: string;
-    customerEmail: string | null;
-    customerPhone: string | null;
-    createdAt: Date;
-  },
-  bookings: T[]
-): T | null {
-  const matches = bookings
-    .filter(
-      (b) =>
-        b.technicianId === entry.technicianId &&
-        b.createdAt.getTime() >= entry.createdAt.getTime() &&
-        waitlistEntryInterestedInDate(entry, b.date) &&
-        sameContact(entry, b)
-    )
-    .sort((a, b) => {
-      const liveA = a.status === "cancelled" ? 1 : 0;
-      const liveB = b.status === "cancelled" ? 1 : 0;
-      if (liveA !== liveB) return liveA - liveB;
-      return `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`);
-    });
-  return matches[0] ?? null;
+export type WaitlistMatchEntry = WaitlistDatePreference & {
+  serviceId: string;
+  technicianId: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  createdAt: Date;
+};
+
+/** True when this live booking is for the same treatment, technician, customer and wanted date. */
+export function bookingFulfillsWaitlistEntry(
+  entry: WaitlistMatchEntry,
+  booking: Pick<
+    WaitlistBookingCandidate,
+    "serviceId" | "technicianId" | "customerEmail" | "customerPhone" | "date" | "status"
+  >
+): boolean {
+  if (booking.status === "cancelled") return false;
+  if (booking.serviceId !== entry.serviceId) return false;
+  if (booking.technicianId !== entry.technicianId) return false;
+  if (!waitlistContactsMatch(entry, booking)) return false;
+  return waitlistEntryFulfilledByBooking(entry, booking.date);
 }
 
-function waitlistContactOr(customerEmail: string | null, customerPhone: string | null) {
-  const email = customerEmail?.trim() || "";
-  const phone = customerPhone?.trim() || "";
-  const contactOr: Array<{ customerEmail: string } | { customerPhone: string }> = [];
-  if (email) contactOr.push({ customerEmail: email });
-  if (phone) contactOr.push({ customerPhone: phone });
-  return contactOr;
+function sortWaitlistBookingMatches<T extends WaitlistBookingCandidate>(matches: T[]): T[] {
+  return matches.slice().sort((a, b) => {
+    const liveA = a.status === "cancelled" ? 1 : 0;
+    const liveB = b.status === "cancelled" ? 1 : 0;
+    if (liveA !== liveB) return liveA - liveB;
+    return `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`);
+  });
+}
+
+/**
+ * The booking a waitlisted customer made for one of their wanted dates (same service and
+ * technician). Prefers a booking made after they joined, then any live booking on a wanted
+ * date, then a cancelled one. Prefers a live booking over a cancelled one, then the earliest.
+ */
+export function findWaitlistBooking<T extends WaitlistBookingCandidate>(
+  entry: WaitlistMatchEntry,
+  bookings: T[]
+): T | null {
+  const matches = bookings.filter(
+    (b) =>
+      b.serviceId === entry.serviceId &&
+      b.technicianId === entry.technicianId &&
+      waitlistEntryInterestedInDate(entry, b.date) &&
+      waitlistContactsMatch(entry, b)
+  );
+  const afterJoin = sortWaitlistBookingMatches(
+    matches.filter((b) => b.createdAt.getTime() >= entry.createdAt.getTime())
+  );
+  if (afterJoin[0]) return afterJoin[0];
+  const liveBeforeJoin = sortWaitlistBookingMatches(
+    matches.filter((b) => b.status !== "cancelled")
+  );
+  return liveBeforeJoin[0] ?? null;
 }
 
 /** Remove waitlist entries once the customer has booked on their date (or earlier if opted in). */
@@ -209,7 +228,7 @@ export async function removeWaitlistEntriesAfterBooking(params: {
   const ids = entries
     .filter(
       (entry) =>
-        sameContact(entry, { customerEmail, customerPhone }) &&
+        waitlistContactsMatch(entry, { customerEmail, customerPhone }) &&
         waitlistEntryFulfilledByBooking(entry, date)
     )
     .map((entry) => entry.id);
@@ -219,6 +238,124 @@ export async function removeWaitlistEntriesAfterBooking(params: {
   const result = await prisma.waitingListEntry.updateMany({
     where: { id: { in: ids } },
     data: { status: "fulfilled" },
+  });
+  return result.count;
+}
+
+const waitlistBookingSelect = {
+  id: true,
+  serviceId: true,
+  technicianId: true,
+  customerEmail: true,
+  customerPhone: true,
+  date: true,
+  startTime: true,
+  status: true,
+  createdAt: true,
+} as const;
+
+/** Live booking that already covers this waitlist preference, if any. */
+export async function findLiveBookingFulfillingWaitlist(
+  entry: WaitlistMatchEntry
+): Promise<WaitlistBookingCandidate | null> {
+  const bookings = await prisma.booking.findMany({
+    where: {
+      serviceId: entry.serviceId,
+      technicianId: entry.technicianId,
+      status: { not: "cancelled" },
+    },
+    select: waitlistBookingSelect,
+  });
+  return bookings.find((booking) => bookingFulfillsWaitlistEntry(entry, booking)) ?? null;
+}
+
+/**
+ * Take people off the waiting list when they already have a live booking on a wanted date.
+ * Covers a customer who booked first and then joined again, or a missed cleanup after booking.
+ */
+export async function fulfillWaitlistEntriesWithExistingBookings(): Promise<number> {
+  const active = await prisma.waitingListEntry.findMany({
+    where: { status: "active" },
+  });
+  if (active.length === 0) return 0;
+
+  const bookings = await prisma.booking.findMany({
+    where: {
+      status: { not: "cancelled" },
+      serviceId: { in: [...new Set(active.map((entry) => entry.serviceId))] },
+      technicianId: { in: [...new Set(active.map((entry) => entry.technicianId))] },
+    },
+    select: waitlistBookingSelect,
+  });
+
+  const ids = active
+    .filter((entry) => bookings.some((booking) => bookingFulfillsWaitlistEntry(entry, booking)))
+    .map((entry) => entry.id);
+  if (ids.length === 0) return 0;
+
+  const result = await prisma.waitingListEntry.updateMany({
+    where: { id: { in: ids } },
+    data: { status: "fulfilled" },
+  });
+  return result.count;
+}
+
+/** Expire past preferences and clear anyone who already booked a wanted date. */
+export async function syncWaitlistEntries(): Promise<{ expired: number; fulfilled: number }> {
+  const expired = await expirePastWaitlistEntries();
+  const fulfilled = await fulfillWaitlistEntriesWithExistingBookings();
+  return { expired, fulfilled };
+}
+
+/**
+ * If a waitlist booking is cancelled and the wanted dates are still ahead, put the customer
+ * back on the list so they can be offered another slot.
+ */
+export async function restoreWaitlistAfterCancelledBooking(params: {
+  serviceId: string;
+  technicianId: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  date: string;
+}): Promise<number> {
+  const { serviceId, technicianId, customerEmail, customerPhone, date } = params;
+  const email = customerEmail?.trim() || "";
+  const phone = customerPhone?.trim() || "";
+  if (!email && !phone) return 0;
+
+  const today = todayStr();
+  const entries = await prisma.waitingListEntry.findMany({
+    where: {
+      status: "fulfilled",
+      serviceId,
+      technicianId,
+    },
+  });
+  if (entries.length === 0) return 0;
+
+  const liveBookings = await prisma.booking.findMany({
+    where: {
+      serviceId,
+      technicianId,
+      status: { not: "cancelled" },
+    },
+    select: waitlistBookingSelect,
+  });
+
+  const ids = entries
+    .filter((entry) => {
+      if (waitlistRangeEnd(entry) < today) return false;
+      if (!waitlistContactsMatch(entry, { customerEmail, customerPhone })) return false;
+      if (!waitlistEntryFulfilledByBooking(entry, date)) return false;
+      return !liveBookings.some((booking) => bookingFulfillsWaitlistEntry(entry, booking));
+    })
+    .map((entry) => entry.id);
+
+  if (ids.length === 0) return 0;
+
+  const result = await prisma.waitingListEntry.updateMany({
+    where: { id: { in: ids } },
+    data: { status: "active", notifiedSlotDate: null, notifiedSlotTime: null },
   });
   return result.count;
 }
@@ -410,17 +547,18 @@ async function siblingEntriesForContact(
   customerEmail: string | null,
   customerPhone: string | null
 ) {
-  const contactOr = waitlistContactOr(customerEmail, customerPhone);
-  if (contactOr.length === 0) return [];
-  return prisma.waitingListEntry.findMany({
+  if (!customerEmail?.trim() && !customerPhone?.trim()) return [];
+  const entries = await prisma.waitingListEntry.findMany({
     where: {
       status: "active",
       serviceId,
       technicianId,
-      OR: contactOr,
     },
     orderBy: { createdAt: "asc" },
   });
+  return entries.filter((entry) =>
+    waitlistContactsMatch(entry, { customerEmail, customerPhone })
+  );
 }
 
 export async function notifyWaitlistEntryForDate(
@@ -444,6 +582,14 @@ export async function notifyWaitlistEntryForDate(
   }
 
   if (!waitlistEntryInterestedInDate(entry, date)) {
+    return { ok: true, sent: false };
+  }
+
+  if (await findLiveBookingFulfillingWaitlist(entry)) {
+    await prisma.waitingListEntry.update({
+      where: { id: entry.id },
+      data: { status: "fulfilled" },
+    });
     return { ok: true, sent: false };
   }
 
@@ -557,7 +703,7 @@ export async function processEarliestWaitlistNotifications(): Promise<{
   notified: number;
   expired: number;
 }> {
-  const expired = await expirePastWaitlistEntries();
+  const { expired } = await syncWaitlistEntries();
   const notified = await processActiveWaitlistNotifications();
   return { notified, expired };
 }
@@ -708,7 +854,7 @@ export async function processWaitlistNotifications(): Promise<{
   notifiedPreferredDate: number;
   expired: number;
 }> {
-  const expired = await expirePastWaitlistEntries();
+  const { expired } = await syncWaitlistEntries();
   const notified = await processActiveWaitlistNotifications();
   return { notifiedEarliest: 0, notifiedPreferredDate: notified, expired };
 }

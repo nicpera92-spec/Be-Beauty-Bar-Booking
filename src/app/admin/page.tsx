@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatCurrency, formatBookingDateFriendly, formatMadeAt } from "@/lib/format";
-import { formatWaitlistDateRange } from "@/lib/waitlistDates";
+import { formatWaitlistDateRange, waitlistAppointmentIsPast } from "@/lib/waitlistDates";
 import AdminNav from "@/components/AdminNav";
 
 const ADMIN_TOKEN_KEY = "admin-token";
@@ -415,7 +415,24 @@ export default function AdminPage() {
   const searchedWaitlist = waitlistEntries.filter(matchesSearch);
   const activeWaitlist = searchedWaitlist.filter((e) => e.status === "active");
   const inactiveWaitlist = searchedWaitlist.filter((e) => e.status !== "active");
-  const bookedFromWaitlist = inactiveWaitlist.filter((e) => e.status === "fulfilled");
+  const bookedFromWaitlist = inactiveWaitlist
+    .filter((e) => e.status === "fulfilled")
+    .filter((e) => {
+      const booking = e.matchedBooking;
+      if (!booking || booking.status === "cancelled") return false;
+      return !waitlistAppointmentIsPast(booking.date, booking.startTime);
+    })
+    .slice()
+    .sort((a, b) => {
+      const ta = a.matchedBooking?.createdAt ?? a.createdAt ?? "";
+      const tb = b.matchedBooking?.createdAt ?? b.createdAt ?? "";
+      return tb.localeCompare(ta);
+    })
+    .filter((entry, index, list) => {
+      const bookingId = entry.matchedBooking?.id;
+      if (!bookingId) return true;
+      return list.findIndex((other) => other.matchedBooking?.id === bookingId) === index;
+    });
   const expiredWaitlist = inactiveWaitlist.filter((e) => e.status !== "fulfilled");
 
   const waitlistFiltered = activeWaitlist
@@ -677,7 +694,7 @@ export default function AdminPage() {
                       >
                         <div>
                           {entry.customerName} · {entry.service.name} ·{" "}
-                          {formatBookingDateFriendly(entry.preferredDate)}
+                          {formatWaitlistDateRange(entry, formatBookingDateFriendly)}
                           <WaitlistBookingStatus entry={entry} />
                         </div>
                         <span className="text-xs font-medium text-emerald-700 shrink-0">Booked</span>
@@ -700,7 +717,7 @@ export default function AdminPage() {
                       >
                         <div>
                           {entry.customerName} · {entry.service.name} ·{" "}
-                          {formatBookingDateFriendly(entry.preferredDate)}
+                          {formatWaitlistDateRange(entry, formatBookingDateFriendly)}
                           <WaitlistBookingStatus entry={entry} />
                         </div>
                         <span className="text-xs capitalize shrink-0">{entry.status}</span>
