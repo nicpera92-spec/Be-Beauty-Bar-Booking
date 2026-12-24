@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
   await syncWaitlistEntries();
 
   const entries = await prisma.waitingListEntry.findMany({
+    where: { status: { not: "expired" } },
     orderBy: [{ preferredDate: "asc" }, { createdAt: "asc" }],
     include: {
       service: { select: { name: true } },
