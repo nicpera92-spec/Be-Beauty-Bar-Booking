@@ -10,6 +10,7 @@ import {
   phoneLookupVariants,
   type CustomerHistoryFilter,
 } from "@/lib/customerHistory";
+import { findBlacklistEntryForContact } from "@/lib/customerBlacklist";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +77,8 @@ export async function GET(req: NextRequest) {
         customerPhone: seed.customerPhone,
         range,
         bookings: [],
+        blacklisted: false,
+        blacklistId: null,
       });
     }
   }
@@ -85,6 +88,14 @@ export async function GET(req: NextRequest) {
   }
 
   const or = prismaContactOr(filter);
+  const blacklist =
+    admin.role === "master"
+      ? await findBlacklistEntryForContact({ email: filter.email, phone: filter.phone }).catch((e) => {
+          console.error("Could not load blacklist:", e);
+          return null;
+        })
+      : null;
+
   if (or.length === 0) {
     return NextResponse.json({
       customerName: seedName,
@@ -92,6 +103,8 @@ export async function GET(req: NextRequest) {
       customerPhone: filter.phone,
       range,
       bookings: [],
+      blacklisted: Boolean(blacklist),
+      blacklistId: blacklist?.id ?? null,
     });
   }
 
@@ -141,5 +154,7 @@ export async function GET(req: NextRequest) {
     customerPhone: filter.phone,
     range,
     bookings,
+    blacklisted: Boolean(blacklist),
+    blacklistId: blacklist?.id ?? null,
   });
 }

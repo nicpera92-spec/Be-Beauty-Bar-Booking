@@ -5,6 +5,7 @@ import { getCustomerCancelState } from "@/lib/customerCancellation";
 import { DEFAULT_CANCELLATION_REFUND_HOURS, normalizeRefundHours } from "@/lib/cancellationPolicy";
 import { getAvailabilityForRange, getAvailableSlotsForDay } from "@/lib/slotAvailability";
 import type { BookingLeadSettings } from "@/lib/bookingLeadPolicy";
+import { BLACKLIST_RESCHEDULE_ERROR, isCustomerBlacklisted } from "@/lib/customerBlacklist";
 
 /** A customer can move a booking themselves this many times. */
 export const MAX_CUSTOMER_RESCHEDULES = 2;
@@ -52,6 +53,9 @@ export async function getRescheduleAvailability(
     loadBookingLeadSettings(),
   ]);
   if (!booking) return { ok: false, error: "Booking not found" };
+  if (await isCustomerBlacklisted({ email: booking.customerEmail, phone: booking.customerPhone })) {
+    return { ok: false, error: BLACKLIST_RESCHEDULE_ERROR };
+  }
   const eligibility = getRescheduleEligibility(booking, new Date(), refundHours);
   if (!eligibility.allowed) return { ok: false, error: eligibility.reason };
 
@@ -80,6 +84,9 @@ export async function getRescheduleSlots(bookingId: string, date: string): Promi
     loadBookingLeadSettings(),
   ]);
   if (!booking) return { ok: false, error: "Booking not found" };
+  if (await isCustomerBlacklisted({ email: booking.customerEmail, phone: booking.customerPhone })) {
+    return { ok: false, error: BLACKLIST_RESCHEDULE_ERROR };
+  }
   const eligibility = getRescheduleEligibility(booking, new Date(), refundHours);
   if (!eligibility.allowed) return { ok: false, error: eligibility.reason };
 
@@ -119,6 +126,10 @@ export async function rescheduleBookingByCustomer(
     loadRefundHours(),
   ]);
   if (!booking) return { ok: false, error: "Booking not found" };
+
+  if (await isCustomerBlacklisted({ email: booking.customerEmail, phone: booking.customerPhone })) {
+    return { ok: false, error: BLACKLIST_RESCHEDULE_ERROR, reason: "not_available" };
+  }
 
   const eligibility = getRescheduleEligibility(booking, new Date(), refundHours);
   if (!eligibility.allowed) {

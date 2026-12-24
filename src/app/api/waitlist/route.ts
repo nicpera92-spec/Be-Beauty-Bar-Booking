@@ -8,6 +8,7 @@ import {
   waitlistContactsMatch,
 } from "@/lib/waitlist";
 import { formatBookingDate } from "@/lib/format";
+import { BLACKLIST_WAITLIST_ERROR, isCustomerBlacklisted } from "@/lib/customerBlacklist";
 
 export async function POST(req: NextRequest) {
   try {
@@ -49,6 +50,9 @@ export async function POST(req: NextRequest) {
         { error: "Please provide an email address or phone number" },
         { status: 400 }
       );
+    }
+    if (await isCustomerBlacklisted({ email, phone })) {
+      return NextResponse.json({ error: BLACKLIST_WAITLIST_ERROR }, { status: 409 });
     }
     if (!notifyByEmail && !notifyBySMS) {
       return NextResponse.json(

@@ -50,6 +50,7 @@ type Props = {
   target: CustomerHistoryTarget | null;
   getAuthHeaders: () => Record<string, string>;
   onClose: () => void;
+  canManageBlacklist?: boolean;
 };
 
 function statusLabel(status: string): string {
@@ -76,7 +77,13 @@ function categoryLabel(category: string | null | undefined): string | null {
     .join(" ");
 }
 
-export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onClose }: Props) {
+export function CustomerBookingHistoryModal({
+  open,
+  target,
+  getAuthHeaders,
+  onClose,
+  canManageBlacklist = false,
+}: Props) {
   const titleId = useId();
   const rangeId = useId();
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -87,6 +94,11 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
   const [error, setError] = useState<string | null>(null);
   const [bookings, setBookings] = useState<HistoryBooking[]>([]);
   const [resolvedName, setResolvedName] = useState<string | null>(null);
+  const [blacklisted, setBlacklisted] = useState(false);
+  const [blacklistId, setBlacklistId] = useState<string | null>(null);
+  const [blacklistBusy, setBlacklistBusy] = useState(false);
+  const [blacklistError, setBlacklistError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!open) {
@@ -104,6 +116,9 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
     setError(null);
     setBookings([]);
     setResolvedName(target.customerName);
+    setBlacklisted(false);
+    setBlacklistId(null);
+    setBlacklistError(null);
 
     const params = new URLSearchParams();
     if (target.bookingId) params.set("bookingId", target.bookingId);
@@ -123,11 +138,15 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
         return data as {
           customerName?: string | null;
           bookings?: HistoryBooking[];
+          blacklisted?: boolean;
+          blacklistId?: string | null;
         };
       })
       .then((data) => {
         setBookings(Array.isArray(data.bookings) ? data.bookings : []);
         if (data.customerName) setResolvedName(data.customerName);
+        setBlacklisted(Boolean(data.blacklisted));
+        setBlacklistId(data.blacklistId ?? null);
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
@@ -138,7 +157,7 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
       });
 
     return () => controller.abort();
-  }, [open, target, getAuthHeaders, range]);
+  }, [open, target, getAuthHeaders, range, reloadKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -243,6 +262,60 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
   const displayName = resolvedName || target.customerName;
   const contactBits = [target.customerPhone, target.customerEmail].filter(Boolean);
   const canMatch = Boolean(target.customerEmail || target.customerPhone || target.customerName);
+  const canBlacklist = Boolean(target.customerEmail || target.customerPhone || target.bookingId);
+
+  const toggleBlacklist = () => {
+    if (!canManageBlacklist || blacklistBusy) return;
+    if (blacklisted && blacklistId) {
+      if (!confirm(`Allow ${displayName} to book online again?`)) return;
+      setBlacklistBusy(true);
+      setBlacklistError(null);
+      fetch(`/api/admin/customers/blacklist/${encodeURIComponent(blacklistId)}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      })
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data?.error || "Could not update blacklist");
+          setBlacklisted(false);
+          setBlacklistId(null);
+        })
+        .catch((err: unknown) => {
+          setBlacklistError(err instanceof Error ? err.message : "Could not update blacklist");
+        })
+        .finally(() => setBlacklistBusy(false));
+      return;
+    }
+
+    if (
+      !confirm(
+        `Blacklist ${displayName}? They will not be able to book online. They will not be told they are blocked. Existing appointments stay as they are.`
+      )
+    ) {
+      return;
+    }
+    setBlacklistBusy(true);
+    setBlacklistError(null);
+    fetch("/api/admin/customers/blacklist", {
+      method: "POST",
+      headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bookingId: target.bookingId,
+        customerName: displayName,
+        customerEmail: target.customerEmail,
+        customerPhone: target.customerPhone,
+      }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error || "Could not blacklist this customer");
+        setReloadKey((n) => n + 1);
+      })
+      .catch((err: unknown) => {
+        setBlacklistError(err instanceof Error ? err.message : "Could not blacklist this customer");
+      })
+      .finally(() => setBlacklistBusy(false));
+  };
 
   return (
     <div
@@ -268,6 +341,11 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
               Booking history
               {contactBits.length > 0 ? ` · ${contactBits.join(" · ")}` : ""}
             </p>
+            {canManageBlacklist && blacklisted && (
+              <p className="mt-1 inline-flex rounded bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">
+                Blacklisted — cannot book online
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -360,7 +438,31 @@ export function CustomerBookingHistoryModal({ open, target, getAuthHeaders, onCl
             })}
         </div>
 
-        <div className="shrink-0 border-t border-slate-200 px-4 py-3 sm:px-5 flex justify-end">
+        <div className="shrink-0 border-t border-slate-200 px-4 py-3 sm:px-5 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            {canManageBlacklist && (
+              <button
+                type="button"
+                onClick={toggleBlacklist}
+                disabled={blacklistBusy || (!blacklisted && !canBlacklist)}
+                className={
+                  blacklisted
+                    ? "px-3 py-1.5 rounded-lg border border-slate-200 text-sm text-charcoal hover:bg-slate-50 disabled:opacity-50"
+                    : "px-3 py-1.5 rounded-lg border border-red-200 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50"
+                }
+              >
+                {blacklistBusy
+                  ? "Saving…"
+                  : blacklisted
+                    ? "Remove from blacklist"
+                    : "Blacklist"}
+              </button>
+            )}
+            {blacklistError && <p className="mt-1 text-xs text-red-600">{blacklistError}</p>}
+            {canManageBlacklist && !canBlacklist && !blacklisted && (
+              <p className="mt-1 text-xs text-charcoal/50">Needs an email or phone to blacklist.</p>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
