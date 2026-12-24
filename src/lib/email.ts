@@ -24,6 +24,11 @@ import { bookingCalendarEvent, buildIcs, googleMapsUrl } from "@/lib/calendarInv
 const resendClient = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 const from = process.env.EMAIL_FROM || "Be Beauty Bar <onboarding@resend.dev>";
 
+async function customerIsBlocked(email?: string | null, phone?: string | null): Promise<boolean> {
+  const { isCustomerBlacklisted } = await import("@/lib/customerBlacklist");
+  return isCustomerBlacklisted({ email, phone });
+}
+
 async function sendResendEmail(params: {
   from: string;
   to: string;
@@ -136,8 +141,9 @@ export async function sendBookingCreatedEmails(bookingId: string): Promise<{ ok:
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3001";
     const depositLink = `${baseUrl}/booking/${bookingId}`;
     const vars = bookingVars(booking, businessName, { depositLink, instagramLink });
+    const blocked = await customerIsBlocked(booking.customerEmail, booking.customerPhone);
 
-    if (booking.notifyByEmail && booking.customerEmail) {
+    if (!blocked && booking.notifyByEmail && booking.customerEmail) {
       const r = await sendResendEmail({
         from,
         to: booking.customerEmail,
@@ -193,7 +199,9 @@ export async function sendBookingConfirmationEmails(bookingId: string): Promise<
       myBookingsLink: bookingSiteUrl("/my-bookings").replace(/^https:\/\//, ""),
     };
 
-    if (booking.customerEmail && resendClient) {
+    const blocked = await customerIsBlocked(booking.customerEmail, booking.customerPhone);
+
+    if (!blocked && booking.customerEmail && resendClient) {
       const r = await sendResendEmail({
         from,
         to: booking.customerEmail,
@@ -204,7 +212,7 @@ export async function sendBookingConfirmationEmails(bookingId: string): Promise<
       if (!r.ok) console.warn("Confirmation email failed:", r.error);
     }
 
-    if (booking.notifyBySMS && booking.customerPhone) {
+    if (!blocked && booking.notifyBySMS && booking.customerPhone) {
       const smsMessage = applyTemplate(messages.bookingConfirmedCustomerSms, smsVars);
       const smsResult = await sendSMS(formatUKPhoneToE164(booking.customerPhone), smsMessage);
       if (!smsResult.ok) console.warn("SMS not sent for booking confirmation:", smsResult.error);
@@ -246,8 +254,9 @@ export async function sendDepositExpiredCancellationEmails(
       date: formatBookingDate(booking.date, "dd/MM/yyyy"),
       time: `${booking.startTime}-${booking.endTime}`,
     };
+    const blocked = await customerIsBlocked(booking.customerEmail, booking.customerPhone);
 
-    if (booking.notifyByEmail && booking.customerEmail && resendClient) {
+    if (!blocked && booking.notifyByEmail && booking.customerEmail && resendClient) {
       await sendResendEmail({
         from,
         to: booking.customerEmail,
@@ -256,7 +265,7 @@ export async function sendDepositExpiredCancellationEmails(
       });
     }
 
-    if (booking.notifyBySMS && booking.customerPhone) {
+    if (!blocked && booking.notifyBySMS && booking.customerPhone) {
       const smsMessage = applyTemplate(messages.depositExpiredCustomerSms, smsVars);
       await sendSMS(formatUKPhoneToE164(booking.customerPhone), smsMessage);
     }
@@ -296,8 +305,9 @@ export async function sendManualCancellationEmails(
       date: formatBookingDate(booking.date, "dd/MM/yyyy"),
       time: `${booking.startTime}-${booking.endTime}`,
     };
+    const blocked = await customerIsBlocked(booking.customerEmail, booking.customerPhone);
 
-    if (booking.notifyByEmail && booking.customerEmail && resendClient) {
+    if (!blocked && booking.notifyByEmail && booking.customerEmail && resendClient) {
       await sendResendEmail({
         from,
         to: booking.customerEmail,
@@ -307,7 +317,7 @@ export async function sendManualCancellationEmails(
       });
     }
 
-    if (booking.notifyBySMS && booking.customerPhone) {
+    if (!blocked && booking.notifyBySMS && booking.customerPhone) {
       const smsMessage = applyTemplate(messages.manualCancelCustomerSms, smsVars);
       await sendSMS(formatUKPhoneToE164(booking.customerPhone), smsMessage);
     }
@@ -365,8 +375,9 @@ export async function sendCustomerCancellationEmails(
       time: `${booking.startTime}-${booking.endTime}`,
     };
     const ownerVars = { ...emailVars, refundDetails: refundDetails.owner };
+    const blocked = await customerIsBlocked(booking.customerEmail, booking.customerPhone);
 
-    if (booking.notifyByEmail && booking.customerEmail && resendClient) {
+    if (!blocked && booking.notifyByEmail && booking.customerEmail && resendClient) {
       await sendResendEmail({
         from,
         to: booking.customerEmail,
@@ -376,7 +387,7 @@ export async function sendCustomerCancellationEmails(
       });
     }
 
-    if (booking.notifyBySMS && booking.customerPhone) {
+    if (!blocked && booking.notifyBySMS && booking.customerPhone) {
       const smsMessage = applyTemplate(messages.customerCancelCustomerSms, smsVars);
       await sendSMS(formatUKPhoneToE164(booking.customerPhone), smsMessage);
     }
@@ -441,8 +452,9 @@ export async function sendRescheduleEmails(
       previousDate: formatBookingDate(previous.date, "dd/MM/yyyy"),
       previousTime: `${previous.startTime}-${previous.endTime}`,
     };
+    const blocked = await customerIsBlocked(booking.customerEmail, booking.customerPhone);
 
-    if (booking.notifyByEmail && booking.customerEmail && resendClient) {
+    if (!blocked && booking.notifyByEmail && booking.customerEmail && resendClient) {
       await sendResendEmail({
         from,
         to: booking.customerEmail,
@@ -459,7 +471,7 @@ export async function sendRescheduleEmails(
       });
     }
 
-    if (booking.notifyBySMS && booking.customerPhone) {
+    if (!blocked && booking.notifyBySMS && booking.customerPhone) {
       const smsMessage = applyTemplate(messages.rescheduleCustomerSms, smsVars);
       await sendSMS(formatUKPhoneToE164(booking.customerPhone), smsMessage);
     }
@@ -499,6 +511,9 @@ export async function sendBookingReminderEmails(
     });
     if (!booking || booking.status !== "confirmed") {
       return { ok: false, error: "Booking not found or not confirmed" };
+    }
+    if (await customerIsBlocked(booking.customerEmail, booking.customerPhone)) {
+      return { ok: true };
     }
 
     const { settings, messages, businessName, instagramLink } = await getMessages();
@@ -543,6 +558,9 @@ export async function sendRebookReminderEmails(
     });
     if (!booking || booking.status !== "confirmed") {
       return { ok: false, error: "Booking not found or not confirmed" };
+    }
+    if (await customerIsBlocked(booking.customerEmail, booking.customerPhone)) {
+      return { ok: true };
     }
 
     const { buildRebookOptOutLink } = await import("@/lib/rebookReminder");
@@ -609,6 +627,9 @@ export async function sendReviewRequest(
       include: { service: true, technician: true },
     });
     if (!booking) return { ok: false, error: "Booking not found" };
+    if (await customerIsBlocked(booking.customerEmail, booking.customerPhone)) {
+      return { ok: true };
+    }
 
     const { messages, businessName, instagramLink } = await getMessages();
     const vars = bookingVars(booking, businessName, {
@@ -645,6 +666,14 @@ export async function sendCustomerLoginCode(
   contact: { type: "email" | "phone"; key: string },
   code: string
 ): Promise<{ ok: boolean; error?: string }> {
+  if (
+    await customerIsBlocked(
+      contact.type === "email" ? contact.key : null,
+      contact.type === "phone" ? contact.key : null
+    )
+  ) {
+    return { ok: true };
+  }
   const { businessName } = await getMessages();
   if (contact.type === "phone") {
     return sendSMS(
@@ -698,7 +727,7 @@ export async function sendGiftVoucherEmails(voucherId: string): Promise<{ ok: bo
 
   const recipientEmail = voucher.recipientEmail?.trim();
   const purchaserEmail = voucher.soldInSalon ? "" : voucher.purchaserEmail?.trim();
-  if (recipientEmail) {
+  if (recipientEmail && !(await customerIsBlocked(recipientEmail, null))) {
     const r = await sendResendEmail({
       from,
       to: recipientEmail,
@@ -708,7 +737,7 @@ export async function sendGiftVoucherEmails(voucherId: string): Promise<{ ok: bo
     if (!r.ok) errors.push(r.error ?? "recipient email failed");
   }
 
-  if (purchaserEmail && purchaserEmail !== recipientEmail) {
+  if (purchaserEmail && purchaserEmail !== recipientEmail && !(await customerIsBlocked(purchaserEmail, null))) {
     const r = recipientEmail
       ? await sendResendEmail({
           from,
@@ -748,6 +777,7 @@ export async function sendGiftCertificateRefundEmail(
   const voucher = await prisma.giftVoucher.findUnique({ where: { id: voucherId } });
   const to = voucher?.purchaserEmail?.trim();
   if (!voucher || !to || voucher.soldInSalon) return { ok: false, error: "No buyer email" };
+  if (await customerIsBlocked(to, null)) return { ok: true };
   const { businessName } = await getMessages();
   const forWhom = voucher.recipientName?.trim() ? ` for ${escapeHtmlText(voucher.recipientName.trim())}` : "";
   return sendResendEmail({
@@ -809,6 +839,9 @@ export async function sendWaitlistNotification(
   params: WaitlistNotifyParams
 ): Promise<{ ok: boolean; error?: string }> {
   const { entry, date, serviceName, technicianName } = params;
+  if (await customerIsBlocked(entry.customerEmail, entry.customerPhone)) {
+    return { ok: true };
+  }
   const { messages, businessName, instagramLink } = await getMessages();
   const dateLabel = formatBookingDate(date, "EEEE, d MMMM yyyy");
   const waitlistToken = await createWaitlistBookingToken({
