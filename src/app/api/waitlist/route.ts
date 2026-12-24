@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { addDays, isBefore, parse, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { getCustomerBookableRange } from "@/lib/booking-calendar-range";
-import { mergeWaitlistPreferences } from "@/lib/waitlist";
+import {
+  findLiveBookingFulfillingWaitlist,
+  mergeWaitlistPreferences,
+  waitlistContactsMatch,
+} from "@/lib/waitlist";
+import { formatBookingDate } from "@/lib/format";
 
 export async function POST(req: NextRequest) {
   try {
@@ -37,7 +42,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
     }
 
-    const email = customerEmail ? String(customerEmail).trim() : "";
+    const email = customerEmail ? String(customerEmail).trim().toLowerCase() : "";
     const phone = customerPhone ? String(customerPhone).trim() : "";
     if (!email && !phone) {
       return NextResponse.json(
@@ -118,18 +123,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Technician is not available" }, { status: 400 });
     }
 
-    const siblings = await prisma.waitingListEntry.findMany({
+    const activeForService = await prisma.waitingListEntry.findMany({
       where: {
         serviceId,
         technicianId,
         status: "active",
-        OR: [
-          ...(email ? [{ customerEmail: email }] : []),
-          ...(phone ? [{ customerPhone: phone }] : []),
-        ],
       },
       orderBy: { createdAt: "asc" },
     });
+    const siblings = activeForService.filter((entry) =>
+      waitlistContactsMatch(entry, { customerEmail: email || null, customerPhone: phone || null })
+    );
 
     const newPreference = {
       preferredDate,
@@ -144,6 +148,23 @@ export async function POST(req: NextRequest) {
         preferredDateEnd: sibling.preferredDateEnd,
         notifyEarliest: sibling.notifyEarliest,
       });
+    }
+
+    const existingBooking = await findLiveBookingFulfillingWaitlist({
+      ...merged,
+      serviceId,
+      technicianId,
+      customerEmail: email || null,
+      customerPhone: phone || null,
+      createdAt: new Date(0),
+    });
+    if (existingBooking) {
+      return NextResponse.json(
+        {
+          error: `You already have a booking on ${formatBookingDate(existingBooking.date, "d MMMM yyyy")} at ${existingBooking.startTime}. You do not need to join the waiting list for that date.`,
+        },
+        { status: 409 }
+      );
     }
 
     const data = {

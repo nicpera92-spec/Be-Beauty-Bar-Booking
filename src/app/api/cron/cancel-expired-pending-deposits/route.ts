@@ -47,7 +47,16 @@ async function run(req: NextRequest) {
       const result = await sendDepositExpiredCancellationEmails(b.id);
       if (!result.ok) emailsFailed++;
 
-      const { notifyWaitlistForFreedSlot } = await import("@/lib/waitlist");
+      const { notifyWaitlistForFreedSlot, restoreWaitlistAfterCancelledBooking } = await import(
+        "@/lib/waitlist"
+      );
+      await restoreWaitlistAfterCancelledBooking({
+        serviceId: b.serviceId,
+        technicianId: b.technicianId,
+        customerEmail: b.customerEmail,
+        customerPhone: b.customerPhone,
+        date: b.date,
+      });
       await notifyWaitlistForFreedSlot({
         serviceId: b.serviceId,
         technicianId: b.technicianId,

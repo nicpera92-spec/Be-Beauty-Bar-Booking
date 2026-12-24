@@ -158,6 +158,14 @@ export async function rescheduleBookingByCustomer(
   }
 
   const previous = { date: booking.date, startTime: booking.startTime, endTime: booking.endTime };
+  const { removeWaitlistEntriesAfterBooking } = await import("@/lib/waitlist");
+  await removeWaitlistEntriesAfterBooking({
+    serviceId: booking.serviceId,
+    technicianId: booking.technicianId,
+    customerEmail: booking.customerEmail,
+    customerPhone: booking.customerPhone,
+    date,
+  });
   const { sendRescheduleEmails } = await import("@/lib/email");
   const r = await sendRescheduleEmails(bookingId, previous);
   if (!r.ok) console.error("Failed to send reschedule emails:", r.error);

@@ -1,5 +1,6 @@
 import { parse } from "date-fns";
-import { isWaitlistSlotStillBookable, slotsFreedByCancellation, waitlistEntryFulfilledByBooking, mergeWaitlistPreferences, waitlistEntryInterestedInDate, findWaitlistBooking, type WaitlistBookingCandidate } from "@/lib/waitlist";
+import { isWaitlistSlotStillBookable, slotsFreedByCancellation, waitlistEntryFulfilledByBooking, mergeWaitlistPreferences, waitlistEntryInterestedInDate, findWaitlistBooking, bookingFulfillsWaitlistEntry, waitlistContactsMatch, type WaitlistBookingCandidate } from "@/lib/waitlist";
+import { waitlistAppointmentIsPast } from "@/lib/waitlistDates";
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
@@ -130,6 +131,7 @@ const signup = {
   preferredDate: "2026-12-02",
   preferredDateEnd: "2026-12-10",
   notifyEarliest: false,
+  serviceId: "svc_1",
   technicianId: "tech_1",
   customerEmail: null,
   customerPhone: "+447718933160",
@@ -161,8 +163,23 @@ assert(
   "booking with another technician does not match"
 );
 assert(
-  findWaitlistBooking(signup, [booking({ createdAt: new Date("2026-09-01T09:00:00Z") })]) === null,
-  "booking made before joining the waiting list does not match"
+  findWaitlistBooking(signup, [booking({ serviceId: "svc_other" })]) === null,
+  "booking for another service does not match"
+);
+assert(
+  findWaitlistBooking(signup, [booking({ id: "already", createdAt: new Date("2026-09-01T09:00:00Z") })])
+    ?.id === "already",
+  "live booking on a wanted date still matches even if it was made before this waitlist row"
+);
+assert(
+  findWaitlistBooking(signup, [
+    booking({
+      id: "old-cancelled",
+      status: "cancelled",
+      createdAt: new Date("2026-09-01T09:00:00Z"),
+    }),
+  ]) === null,
+  "cancelled booking made before joining does not match"
 );
 assert(
   findWaitlistBooking(signup, [
@@ -171,5 +188,37 @@ assert(
   ])?.id === "live",
   "live booking preferred over cancelled one"
 );
+assert(
+  bookingFulfillsWaitlistEntry(signup, booking({ date: "2026-12-05" })),
+  "live booking on a wanted date fulfills the waitlist entry"
+);
+assert(
+  !bookingFulfillsWaitlistEntry(signup, booking({ status: "cancelled" })),
+  "cancelled booking does not fulfill the waitlist entry"
+);
+assert(
+  waitlistContactsMatch(
+    { customerEmail: "Selin@Example.com", customerPhone: null },
+    { customerEmail: "selin@example.com", customerPhone: "07000000000" }
+  ),
+  "emails match regardless of case"
+);
+assert(
+  waitlistContactsMatch(
+    { customerEmail: null, customerPhone: "07472729476" },
+    { customerEmail: "other@example.com", customerPhone: "+447472729476" }
+  ),
+  "UK phone numbers match across 0 and +44 formats"
+);
 
-console.log("waitlist: 23 checks passed");
+const atMorningLondon = parse("2026-12-24 09:00", "yyyy-MM-dd HH:mm", new Date());
+assert(
+  waitlistAppointmentIsPast("2026-12-23", "19:00", atMorningLondon),
+  "yesterday's appointment is past"
+);
+assert(
+  !waitlistAppointmentIsPast("2026-12-28", "15:30", atMorningLondon),
+  "future appointment is not past"
+);
+
+console.log("waitlist: 33 checks passed");

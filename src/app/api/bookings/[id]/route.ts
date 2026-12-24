@@ -81,6 +81,16 @@ export async function PATCH(
   }
 
   if (status === "cancelled") {
+    if (before?.status !== "cancelled") {
+      const { restoreWaitlistAfterCancelledBooking } = await import("@/lib/waitlist");
+      await restoreWaitlistAfterCancelledBooking({
+        serviceId: booking.serviceId,
+        technicianId: booking.technicianId,
+        customerEmail: booking.customerEmail,
+        customerPhone: booking.customerPhone,
+        date: booking.date,
+      });
+    }
     const r = await sendManualCancellationEmails(id);
     if (!r.ok) console.error("Failed to send cancellation emails:", r.error);
   }
