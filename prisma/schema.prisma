@@ -151,6 +151,16 @@ model CustomerNotificationPreference {
   updatedAt            DateTime  @updatedAt
 }
 
+// Customers the owner has blocked from booking online. Matched by email or phone, never by name.
+model CustomerBlacklist {
+  id           String   @id @default(cuid())
+  customerName String
+  emails       String[] @default([])
+  phones       String[] @default([])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 model GiftVoucher {
   id                    String              @id @default(cuid())
   code                  String              @unique

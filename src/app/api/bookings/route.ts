@@ -9,6 +9,7 @@ import { hasWaitlistSameDayBookingAccess } from "@/lib/waitlist-booking-token";
 import { isBeforeMinBookableDate } from "@/lib/business-time";
 import { loadBookingLeadSettings } from "@/lib/bookingLeadSettings";
 import { loadReviewedLookup } from "@/lib/reviewTracking";
+import { BLACKLIST_BOOKING_ERROR, isCustomerBlacklisted } from "@/lib/customerBlacklist";
 import {
   attachCertificateItemToBooking,
   claimCertificateItem,
@@ -111,6 +112,10 @@ export async function POST(req: NextRequest) {
         { error: "Please provide either an email address or phone number (or both)." },
         { status: 400 }
       );
+    }
+
+    if (await isCustomerBlacklisted({ email: customerEmail, phone: customerPhone })) {
+      return NextResponse.json({ error: BLACKLIST_BOOKING_ERROR }, { status: 409 });
     }
 
     // Validate: at least one notification method

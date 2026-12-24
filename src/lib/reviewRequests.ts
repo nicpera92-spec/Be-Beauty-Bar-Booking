@@ -73,7 +73,18 @@ export async function processReviewRequests(now: Date = new Date()): Promise<{
     loadReviewedLookup(),
   ]);
   // Anyone who already opened the review link, or the owner marked as reviewed, is never asked again.
-  const visits = allVisits.filter((v) => !reviewed(v));
+  const { loadBlacklistEntries, contactMatchesBlacklist } = await import("@/lib/customerBlacklist");
+  const blocked = await loadBlacklistEntries().catch((e) => {
+    console.error("Could not load blacklist for review requests:", e);
+    return [];
+  });
+  const visits = allVisits.filter(
+    (v) =>
+      !reviewed(v) &&
+      !blocked.some((entry) =>
+        contactMatchesBlacklist({ email: v.customerEmail, phone: v.customerPhone }, entry)
+      )
+  );
 
   const askedKeys = new Set(
     recentlyAsked.map((b) => contactKeyForBooking(b)).filter((k): k is string => Boolean(k))

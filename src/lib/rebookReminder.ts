@@ -268,10 +268,18 @@ async function loadOptOuts(): Promise<(visit: ContactBooking) => boolean> {
   });
   const emails = new Set(prefs.map((p) => p.email).filter(Boolean));
   const phones = new Set(prefs.map((p) => p.phone).filter(Boolean));
+  const { loadBlacklistEntries, contactMatchesBlacklist } = await import("@/lib/customerBlacklist");
+  const blocked = await loadBlacklistEntries().catch((e) => {
+    console.error("Could not load blacklist for rebook reminders:", e);
+    return [];
+  });
   return (visit) => {
     const email = normalizeContactEmail(visit.customerEmail);
     const phone = normalizeContactPhone(visit.customerPhone);
-    return Boolean((email && emails.has(email)) || (phone && phones.has(phone)));
+    if ((email && emails.has(email)) || (phone && phones.has(phone))) return true;
+    return blocked.some((entry) =>
+      contactMatchesBlacklist({ email: visit.customerEmail, phone: visit.customerPhone }, entry)
+    );
   };
 }
 

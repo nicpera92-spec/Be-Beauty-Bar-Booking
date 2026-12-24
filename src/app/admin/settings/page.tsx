@@ -10,6 +10,7 @@ import { resolveNotificationMessages } from "@/lib/notificationTemplates";
 import { DEFAULT_PRIMARY, DEFAULT_SECONDARY } from "@/lib/themePalettes";
 import { publishThemeUpdate } from "@/lib/themeClient";
 import CancellationPolicyList from "@/components/CancellationPolicyList";
+import BlacklistedCustomersPanel from "@/components/BlacklistedCustomersPanel";
 import NumberField from "@/components/NumberField";
 import {
   DEFAULT_CANCELLATION_POLICY,
@@ -1212,6 +1213,8 @@ function AdminSettingsPageInner() {
                 )}
               </div>
             </div>
+
+            <BlacklistedCustomersPanel getAuthHeaders={getAuthHeaders} />
           </>
         )}
 

@@ -590,6 +590,15 @@ export async function notifyWaitlistEntryForDate(
     return { ok: false, error: "Entry not active" };
   }
 
+  const { isCustomerBlacklisted } = await import("@/lib/customerBlacklist");
+  if (await isCustomerBlacklisted({ email: entry.customerEmail, phone: entry.customerPhone })) {
+    await prisma.waitingListEntry.update({
+      where: { id: entry.id },
+      data: { status: "expired" },
+    });
+    return { ok: true, sent: false };
+  }
+
   if (!waitlistEntryInterestedInDate(entry, date)) {
     return { ok: true, sent: false };
   }

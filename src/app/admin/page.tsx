@@ -765,6 +765,7 @@ export default function AdminPage() {
         target={historyTarget}
         getAuthHeaders={getAuthHeaders}
         onClose={() => setHistoryTarget(null)}
+        canManageBlacklist={staffRole === "master"}
       />
     </div>
   );

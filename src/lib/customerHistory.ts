@@ -18,12 +18,12 @@ export type CustomerHistoryFilter = {
   name: string | null;
 };
 
-function normalizeContactEmail(email: string | null | undefined): string | null {
+export function normalizeContactEmail(email: string | null | undefined): string | null {
   if (!email?.trim()) return null;
   return email.trim().toLowerCase();
 }
 
-function normalizeContactPhone(phone: string | null | undefined): string | null {
+export function normalizeContactPhone(phone: string | null | undefined): string | null {
   if (!phone?.trim()) return null;
   try {
     const e164 = formatUKPhoneToE164(phone.trim());

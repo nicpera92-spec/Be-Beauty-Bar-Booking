@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { formatCurrency } from "@/lib/format";
+import { BLACKLIST_PAYMENT_ERROR, isCustomerBlacklisted } from "@/lib/customerBlacklist";
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3001";
 
@@ -46,6 +47,9 @@ export async function POST(req: NextRequest) {
     });
     if (!booking) {
       return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+    }
+    if (await isCustomerBlacklisted({ email: booking.customerEmail, phone: booking.customerPhone })) {
+      return NextResponse.json({ error: BLACKLIST_PAYMENT_ERROR }, { status: 409 });
     }
     if (booking.certificateItemId) {
       return NextResponse.json(

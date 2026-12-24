@@ -902,6 +902,7 @@ export default function AdminCalendarPage() {
         target={historyTarget}
         getAuthHeaders={getAuthHeaders}
         onClose={() => setHistoryTarget(null)}
+        canManageBlacklist={isMaster}
       />
     </div>
   );
