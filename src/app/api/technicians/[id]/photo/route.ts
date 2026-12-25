@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { detectPhotoMime, normalizeStoredPhotoBytes } from "@/lib/technicianPhoto";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,12 +19,16 @@ export async function GET(
       return NextResponse.json({ error: "Photo not found" }, { status: 404 });
     }
 
-    const body = Uint8Array.from(technician.photoBytes);
-    const res = new NextResponse(body, {
+    const body = normalizeStoredPhotoBytes(technician.photoBytes);
+    const mimeType = body ? detectPhotoMime(body) : null;
+    if (!body || !mimeType) {
+      return NextResponse.json({ error: "Photo not found" }, { status: 404 });
+    }
+    const res = new NextResponse(Buffer.from(body), {
       status: 200,
       headers: {
-        "Content-Type": technician.photoMimeType,
-        "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+        "Content-Type": mimeType,
+        "Cache-Control": "public, max-age=0, must-revalidate",
         "X-Content-Type-Options": "nosniff",
       },
     });

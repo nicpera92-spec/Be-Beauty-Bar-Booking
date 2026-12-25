@@ -79,6 +79,7 @@ export default function TechnicianPhotoEditor({
         <TechnicianAvatar
           name={name}
           photoUrl={shownUrl}
+          enlargeOnClick
           className={
             compact
               ? "w-16 h-16 rounded-full border border-slate-200 bg-slate-100"

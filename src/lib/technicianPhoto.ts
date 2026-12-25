@@ -71,6 +71,9 @@ export function canEditTechnicianPhoto(
   return session.role === "technician" && session.technicianId === technicianId;
 }
 
+/** Bump when the photo response format changes, so cached broken images are skipped. */
+export const TECHNICIAN_PHOTO_URL_VERSION = "2";
+
 export function technicianPhotoPublicPath(
   technicianId: string,
   photoUpdatedAt?: Date | string | null
@@ -80,7 +83,51 @@ export function technicianPhotoPublicPath(
     photoUpdatedAt instanceof Date
       ? String(photoUpdatedAt.getTime())
       : String(new Date(photoUpdatedAt).getTime() || photoUpdatedAt);
-  return `/api/technicians/${encodeURIComponent(technicianId)}/photo?v=${encodeURIComponent(version)}`;
+  return `/api/technicians/${encodeURIComponent(technicianId)}/photo?v=${encodeURIComponent(version)}&f=${TECHNICIAN_PHOTO_URL_VERSION}`;
+}
+
+/**
+ * Prisma Postgres can return Bytes as a base64 string. Serving that string as
+ * image/jpeg makes the browser fail and the booking card fall back to a letter.
+ */
+export function normalizeStoredPhotoBytes(value: unknown): Uint8Array | null {
+  const raw = bytesFromStoredPhoto(value);
+  if (!raw || raw.length === 0) return null;
+  if (detectPhotoMime(raw)) return raw;
+
+  const asText = new TextDecoder().decode(raw).trim();
+  const base64 = asText.replace(/^data:[^;]+;base64,/i, "");
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(base64) || base64.length < 4) return raw;
+  const decoded = Uint8Array.from(Buffer.from(base64, "base64"));
+  return detectPhotoMime(decoded) ? decoded : raw;
+}
+
+function bytesFromStoredPhoto(value: unknown): Uint8Array | null {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim().replace(/^data:[^;]+;base64,/i, "");
+    if (/^[A-Za-z0-9+/=\s]+$/.test(trimmed) && trimmed.length >= 4) {
+      const decoded = Uint8Array.from(Buffer.from(trimmed, "base64"));
+      if (detectPhotoMime(decoded)) return decoded;
+    }
+    return Uint8Array.from(Buffer.from(value, "latin1"));
+  }
+  if (value instanceof Uint8Array) return value;
+  if (typeof Buffer !== "undefined" && Buffer.isBuffer(value)) {
+    return new Uint8Array(value);
+  }
+  if (Array.isArray(value) && value.every((n) => typeof n === "number")) {
+    return Uint8Array.from(value);
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "data" in value &&
+    Array.isArray((value as { data: unknown }).data)
+  ) {
+    return Uint8Array.from((value as { data: number[] }).data);
+  }
+  return null;
 }
 
 export function technicianPhotoMeta(tech: {
