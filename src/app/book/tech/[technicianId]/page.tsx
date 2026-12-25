@@ -111,6 +111,7 @@ export default function TechnicianServicesPage() {
         <TechnicianAvatar
           name={technician.name}
           photoUrl={technician.photoUrl}
+          enlargeOnClick
           className="w-14 h-14 rounded-full shrink-0 font-serif text-[22px] text-[#c9d0da] border border-white/15 bg-gradient-to-br from-[#1b3a74] to-[#0d1016] overflow-hidden"
         />
         <p className="lux-eyebrow mb-0">

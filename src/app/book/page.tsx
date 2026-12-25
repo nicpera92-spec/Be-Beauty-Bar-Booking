@@ -126,16 +126,25 @@ export default function BookPage() {
 
       <div className="space-y-3.5">
         {technicians.map((t) => (
-          <button
+          <div
             key={t.id}
-            type="button"
+            role="link"
+            tabIndex={0}
             onClick={() => router.push(`/book/tech/${t.id}`)}
-            className="lux-card block w-full text-left hover:border-[rgba(120,160,230,0.55)] touch-manipulation"
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                router.push(`/book/tech/${t.id}`);
+              }
+            }}
+            className="lux-card block w-full text-left hover:border-[rgba(120,160,230,0.55)] touch-manipulation cursor-pointer"
           >
             <div className="flex items-center gap-5">
               <TechnicianAvatar
                 name={t.name}
                 photoUrl={t.photoUrl}
+                enlargeOnClick
                 className="w-16 h-16 rounded-full shrink-0 font-serif text-[26px] text-[#c9d0da] border border-white/15 bg-gradient-to-br from-[#1b3a74] to-[#0d1016] overflow-hidden"
               />
               <div className="min-w-0 flex-1">
@@ -178,7 +187,7 @@ export default function BookPage() {
                 →
               </span>
             </div>
-          </button>
+          </div>
         ))}
       </div>
     </div>

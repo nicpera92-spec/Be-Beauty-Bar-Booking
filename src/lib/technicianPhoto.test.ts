@@ -1,6 +1,7 @@
 import {
   canEditTechnicianPhoto,
   detectPhotoMime,
+  normalizeStoredPhotoBytes,
   technicianPhotoMeta,
   technicianPhotoPublicPath,
   validateTechnicianPhotoBytes,
@@ -48,6 +49,19 @@ assert(canEditTechnicianPhoto(null, "tech-a") === false, "logged-out user cannot
 
 const url = technicianPhotoPublicPath("abc", new Date("2026-12-25T00:00:00.000Z"));
 assert(Boolean(url?.includes("/api/technicians/abc/photo?v=")), "public photo url includes cache buster");
+assert(Boolean(url?.includes("&f=2")), "public photo url skips the broken cached image format");
+
+const jpegBase64 = Buffer.from(jpeg).toString("base64");
+const fromBase64 = normalizeStoredPhotoBytes(jpegBase64);
+assert(Boolean(fromBase64 && detectPhotoMime(fromBase64) === "image/jpeg"), "base64 string from Prisma is decoded");
+const fromAsciiBytes = normalizeStoredPhotoBytes(Uint8Array.from(Buffer.from(jpegBase64, "utf8")));
+assert(
+  Boolean(fromAsciiBytes && detectPhotoMime(fromAsciiBytes) === "image/jpeg"),
+  "base64 stored as ascii bytes is decoded"
+);
+const fromRaw = normalizeStoredPhotoBytes(jpeg);
+assert(Boolean(fromRaw && detectPhotoMime(fromRaw) === "image/jpeg"), "raw jpeg bytes stay unchanged");
+assert(normalizeStoredPhotoBytes(null) === null, "missing photo bytes stay empty");
 assert(technicianPhotoPublicPath("abc", null) === null, "no photo means no url");
 assert(technicianPhotoMeta({ id: "abc", photoUpdatedAt: null }).hasPhoto === false, "meta without photo");
 assert(
