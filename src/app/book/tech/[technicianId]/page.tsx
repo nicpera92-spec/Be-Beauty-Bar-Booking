@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { formatPriceShort, formatDurationHours } from "@/lib/format";
 import { orderCategories } from "@/lib/categoryOrder";
 import PageTopLinks from "@/components/PageTopLinks";
+import TechnicianAvatar from "@/components/TechnicianAvatar";
 
 type Service = {
   id: string;
@@ -23,6 +24,7 @@ type Technician = {
   name: string;
   skillLevel: string | null;
   categoryOrder?: string | null;
+  photoUrl?: string | null;
 };
 
 const categoryLabels: Record<string, string> = {
@@ -105,10 +107,17 @@ export default function TechnicianServicesPage() {
         )}
       </PageTopLinks>
 
-      <p className="lux-eyebrow mb-3">
-        {technician.name}
-        {technician.skillLevel && ` · ${technician.skillLevel}`}
-      </p>
+      <div className="flex items-center gap-4 mb-3">
+        <TechnicianAvatar
+          name={technician.name}
+          photoUrl={technician.photoUrl}
+          className="w-14 h-14 rounded-full shrink-0 font-serif text-[22px] text-[#c9d0da] border border-white/15 bg-gradient-to-br from-[#1b3a74] to-[#0d1016] overflow-hidden"
+        />
+        <p className="lux-eyebrow mb-0">
+          {technician.name}
+          {technician.skillLevel && ` · ${technician.skillLevel}`}
+        </p>
+      </div>
       <h1 className="font-serif text-[2.6rem] sm:text-[2.875rem] font-normal text-white leading-tight mb-3">
         Choose a service
       </h1>

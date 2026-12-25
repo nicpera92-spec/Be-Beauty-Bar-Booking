@@ -4,6 +4,10 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import WorkingHoursEditor from "@/components/WorkingHoursEditor";
+import TechnicianPhotoEditor, {
+  deleteTechnicianPhoto,
+  uploadTechnicianPhoto,
+} from "@/components/TechnicianPhotoEditor";
 import {
   defaultWeeklyHours,
   type WeeklyWorkingHours,
@@ -29,6 +33,8 @@ type Technician = {
   loginEmail: string | null;
   active: boolean;
   workingHours?: WeeklyWorkingHours;
+  photoUrl?: string | null;
+  hasPhoto?: boolean;
 };
 
 export default function AdminTechniciansPage() {
@@ -176,7 +182,8 @@ export default function AdminTechniciansPage() {
       </h1>
       <p className="text-slate-500 text-sm mb-8">
         Only <strong>Sveta&apos;s master login</strong> (business owner account) can add or remove
-        technicians here. Technicians get their own login to manage their services, hours, and
+        technicians here. You can also upload, change or remove any technician&apos;s photo.
+        Technicians get their own login to manage their services, hours, photo and
         bookings. All customer deposits and card payments go to the{" "}
         <strong>same business Stripe account</strong> (set in Business settings).
       </p>
@@ -519,6 +526,31 @@ function AdminTechnicianRow({
         technician.active ? "border-slate-200" : "border-slate-100 bg-slate-50/60"
       }`}
     >
+      <div className="mb-4 pb-4 border-b border-slate-100">
+        <p className="text-sm font-medium text-charcoal mb-2">Photo</p>
+        <TechnicianPhotoEditor
+          name={technician.name}
+          photoUrl={technician.photoUrl ?? null}
+          compact
+          disabled={busy}
+          onUpload={async (photo) => {
+            await uploadTechnicianPhoto(
+              `/api/admin/technicians/${technician.id}/photo`,
+              photo,
+              getAuthHeaders()
+            );
+            onUpdate();
+          }}
+          onRemove={async () => {
+            await deleteTechnicianPhoto(
+              `/api/admin/technicians/${technician.id}/photo`,
+              getAuthHeaders()
+            );
+            onUpdate();
+          }}
+        />
+      </div>
+
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="font-medium text-charcoal">

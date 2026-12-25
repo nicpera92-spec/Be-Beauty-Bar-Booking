@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireMaster, hashPassword } from "@/lib/auth";
 import { normalizeInstagramHandle } from "@/lib/instagram";
 import { parseWorkingHours } from "@/lib/workingHours";
+import { technicianPhotoMeta } from "@/lib/technicianPhoto";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest) {
         active: true,
         categoryOrder: true,
         workingHours: true,
+        photoUpdatedAt: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -38,9 +40,10 @@ export async function GET(req: NextRequest) {
   ]);
   const salonOpen = settings?.openTime ?? "09:00";
   const salonClose = settings?.closeTime ?? "17:00";
-  const withHours = technicians.map((t) => ({
+  const withHours = technicians.map(({ photoUpdatedAt, ...t }) => ({
     ...t,
     workingHours: parseWorkingHours(t.workingHours, salonOpen, salonClose),
+    ...technicianPhotoMeta({ id: t.id, photoUpdatedAt }),
   }));
   const res = NextResponse.json(withHours);
   res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");

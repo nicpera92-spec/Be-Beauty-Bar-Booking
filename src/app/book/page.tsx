@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { categoryLabel } from "@/lib/categoryCapacity";
 import { compactCategoryLabel } from "@/lib/categoryDisplay";
 import PageTopLinks from "@/components/PageTopLinks";
+import TechnicianAvatar from "@/components/TechnicianAvatar";
 
 type Technician = {
   id: string;
@@ -15,6 +16,7 @@ type Technician = {
   categories?: string[];
   instagramUrl?: string | null;
   instagramLabel?: string | null;
+  photoUrl?: string | null;
 };
 
 export default function BookPage() {
@@ -131,12 +133,11 @@ export default function BookPage() {
             className="lux-card block w-full text-left hover:border-[rgba(120,160,230,0.55)] touch-manipulation"
           >
             <div className="flex items-center gap-5">
-              <div
-                className="w-16 h-16 rounded-full shrink-0 flex items-center justify-center font-serif text-[26px] text-[#c9d0da] border border-white/15 bg-gradient-to-br from-[#1b3a74] to-[#0d1016]"
-                aria-hidden
-              >
-                {t.name.charAt(0)}
-              </div>
+              <TechnicianAvatar
+                name={t.name}
+                photoUrl={t.photoUrl}
+                className="w-16 h-16 rounded-full shrink-0 font-serif text-[26px] text-[#c9d0da] border border-white/15 bg-gradient-to-br from-[#1b3a74] to-[#0d1016] overflow-hidden"
+              />
               <div className="min-w-0 flex-1">
                 <h3 className="font-serif text-[1.65rem] leading-tight text-white">{t.name}</h3>
                 <p className="text-[13px] lux-muted mt-1">

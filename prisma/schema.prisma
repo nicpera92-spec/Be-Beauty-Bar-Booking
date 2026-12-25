@@ -53,6 +53,10 @@ model Technician {
   // Weekly schedule JSON: 7 DaySchedule (index = JS getDay, Sun=0). null = salon open/close every day.
   workingHours Json?
   removedAt    DateTime? // set = removed but kept for past bookings/stats; hidden in admin
+  // Customer-facing profile photo. photoUpdatedAt is set whenever a photo exists.
+  photoBytes     Bytes?
+  photoMimeType  String?
+  photoUpdatedAt DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   services     Service[]

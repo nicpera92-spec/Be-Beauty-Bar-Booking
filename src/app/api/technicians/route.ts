@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { orderCategories } from "@/lib/categoryOrder";
 import { instagramDisplayLabel, instagramProfileUrl } from "@/lib/instagram";
+import { technicianPhotoMeta } from "@/lib/technicianPhoto";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,6 +19,7 @@ export async function GET() {
         skillLevel: true,
         instagramHandle: true,
         categoryOrder: true,
+        photoUpdatedAt: true,
         services: {
           where: { active: true },
           select: { category: true },
@@ -25,13 +27,14 @@ export async function GET() {
       },
     });
 
-    const payload = technicians.map(({ services, instagramHandle, ...technician }) => {
+    const payload = technicians.map(({ services, instagramHandle, photoUpdatedAt, ...technician }) => {
       const uniqueCategories = [...new Set(services.map((s) => s.category))];
       return {
         ...technician,
         categories: orderCategories(uniqueCategories, technician.categoryOrder),
         instagramUrl: instagramProfileUrl(instagramHandle),
         instagramLabel: instagramDisplayLabel(instagramHandle),
+        ...technicianPhotoMeta({ id: technician.id, photoUpdatedAt }),
       };
     });
 
