@@ -6,6 +6,7 @@ import { normalizeInstagramHandle } from "@/lib/instagram";
 import { parseWorkingHours, validateWorkingHoursPayload } from "@/lib/workingHours";
 import { businessDateStr } from "@/lib/business-time";
 import { formatBookingDateFriendly } from "@/lib/format";
+import { technicianPhotoMeta } from "@/lib/technicianPhoto";
 
 async function salonDefaults() {
   const settings = await prisma.businessSettings.findUnique({ where: { id: "default" } });
@@ -27,6 +28,7 @@ function serializeTech(
     position: number;
     active: boolean;
     workingHours: unknown;
+    photoUpdatedAt?: Date | null;
     createdAt: Date;
     updatedAt: Date;
   },
@@ -44,6 +46,7 @@ function serializeTech(
     position: tech.position,
     active: tech.active,
     workingHours: parseWorkingHours(tech.workingHours, salonOpen, salonClose),
+    ...technicianPhotoMeta({ id: tech.id, photoUpdatedAt: tech.photoUpdatedAt ?? null }),
     createdAt: tech.createdAt,
     updatedAt: tech.updatedAt,
   };
@@ -146,6 +149,7 @@ export async function PATCH(
       position: true,
       active: true,
       workingHours: true,
+      photoUpdatedAt: true,
       createdAt: true,
       updatedAt: true,
     },

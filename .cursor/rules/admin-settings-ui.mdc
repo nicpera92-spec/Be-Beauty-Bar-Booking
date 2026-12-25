@@ -27,6 +27,13 @@ alwaysApply: false
 - Tech: **My hours** (`/admin/hours`) — same editor for own schedule
 - Stored on `Technician.workingHours`; booking slots / waitlist use per-day hours (null = salon open/close)
 
+## Staff photos
+
+- Shown on public booking technician cards (`/book`); missing photo falls back to the first letter
+- Owner: Staff (`/admin/technicians`) → Photo on each tech card (upload / change / remove any technician, including the owner)
+- Tech: **My photo** (`/admin/photo`) — own picture only
+- Stored on `Technician.photoBytes`; public URL `/api/technicians/[id]/photo`
+
 ## Bookings settings
 
 - `waitlistEnabled`, `rebookReminderEnabled`, `rebookReminderDaysAfter` (7–365, default 21)

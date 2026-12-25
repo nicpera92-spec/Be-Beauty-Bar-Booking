@@ -45,7 +45,7 @@ const OWNER_TUTORIAL: TutorialStep[] = [
   },
   {
     title: "Technicians and Services",
-    body: "Technicians is where you add staff and their logins. Services is your menu: names, prices and how long each takes.",
+    body: "Technicians is where you add staff, their logins, and their photos. Services is your menu: names, prices and how long each takes.",
   },
   {
     title: "Stats and Gift certificates",
@@ -61,7 +61,7 @@ const OWNER_TUTORIAL: TutorialStep[] = [
 const TECHNICIAN_TUTORIAL: TutorialStep[] = [
   {
     title: "Welcome",
-    body: "You have three tabs below to manage your own work. Here is a quick tour.",
+    body: "You have four tabs below to manage your own work. Here is a quick tour.",
   },
   {
     title: "My services",
@@ -74,6 +74,10 @@ const TECHNICIAN_TUTORIAL: TutorialStep[] = [
   {
     title: "My hours",
     body: "Set the days and times you are available. Clients can only book inside these hours.",
+  },
+  {
+    title: "My photo",
+    body: "Upload the picture customers see next to your name on the booking page.",
     tip: "Tap the ? any time to see this tour again.",
   },
 ];
@@ -113,6 +117,12 @@ export const ADMIN_NAV_ICONS: Record<string, React.ReactNode> = {
       <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
     </svg>
   ),
+  photo: (
+    <svg {...iconProps}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
+    </svg>
+  ),
   waitlist: (
     <svg {...iconProps}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm0 5.25h.007v.008H3.75v-.008zm0 5.25h.007v.008H3.75v-.008z" />
@@ -146,6 +156,7 @@ export function navShortLabel(label: string): string {
   if (label === "My services") return "Services";
   if (label === "My calendar") return "Calendar";
   if (label === "My hours") return "Hours";
+  if (label === "My photo") return "Photo";
   if (label === "Waiting list") return "Waitlist";
   return label;
 }
@@ -169,6 +180,7 @@ export function getAdminNavItems(role: "master" | "technician") {
         { href: "/admin/services", label: "My services", icon: ADMIN_NAV_ICONS.services },
         { href: "/admin/calendar", label: "My calendar", icon: ADMIN_NAV_ICONS.calendar },
         { href: "/admin/hours", label: "My hours", icon: ADMIN_NAV_ICONS.hours },
+        { href: "/admin/photo", label: "My photo", icon: ADMIN_NAV_ICONS.photo },
       ];
 }
 
