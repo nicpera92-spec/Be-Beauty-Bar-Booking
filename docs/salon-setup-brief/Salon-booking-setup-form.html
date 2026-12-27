@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Salon booking setup form</title>
+  <style>
+    :root {
+      --ink: #2b241f;
+      --ink-soft: #6b5f56;
+      --paper: #f4efe8;
+      --card: #fffdfb;
+      --line: #e4d8cc;
+      --gold: #a68456;
+      --gold-deep: #8a6a3f;
+      --blush: #c9a39a;
+      --ok: #2f6b4f;
+      --shadow: 0 18px 50px rgba(60, 42, 28, 0.08);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-bottom: 120px; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 500px at 10% -10%, #fff8f0 0%, transparent 55%),
+        radial-gradient(900px 420px at 100% 0%, #efe4d8 0%, transparent 50%),
+        var(--paper);
+      font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.5;
+      padding-bottom: 120px;
+    }
+
+    h1, h2, h3, .serif { font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif; font-weight: 500; }
+    h1 { font-size: clamp(2rem, 4vw, 3.1rem); line-height: 1.1; margin: 0 0 0.4rem; letter-spacing: -0.02em; }
+    h2 { font-size: 1.55rem; margin: 0 0 0.25rem; }
+    h3 { font-size: 1.1rem; margin: 0 0 0.6rem; }
+    p { margin: 0 0 0.8rem; }
+    .muted { color: var(--ink-soft); }
+    .small { font-size: 0.88rem; }
+
+    .wrap { width: min(980px, calc(100% - 2rem)); margin: 0 auto; }
+    .hero {
+      padding: 2.4rem 0 1.4rem;
+    }
+    .eyebrow {
+      display: inline-block;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      font-size: 0.72rem;
+      color: var(--gold-deep);
+      margin-bottom: 0.7rem;
+    }
+    .gold-line {
+      width: 72px;
+      height: 1px;
+      background: var(--gold);
+      margin: 1rem 0 1.1rem;
+    }
+
+    .owner-note, .card, .finish {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .owner-note {
+      padding: 1.1rem 1.25rem;
+      margin-bottom: 1.2rem;
+      background: linear-gradient(180deg, #fffaf4, #fff);
+    }
+    .owner-note strong { color: var(--gold-deep); }
+
+    nav.steps {
+      display: flex;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+      margin: 0 0 1.2rem;
+    }
+    nav.steps a {
+      text-decoration: none;
+      color: var(--ink-soft);
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.7);
+      border-radius: 999px;
+      padding: 0.28rem 0.7rem;
+      font-size: 0.78rem;
+    }
+    nav.steps a:hover { color: var(--ink); border-color: var(--gold); }
+
+    .card { padding: 1.35rem 1.3rem 1.15rem; margin-bottom: 1rem; scroll-margin-top: 12px; scroll-margin-bottom: 96px; }
+    .section-kicker {
+      font-size: 0.72rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--gold-deep);
+      margin-bottom: 0.35rem;
+    }
+
+    .grid { display: grid; gap: 0.85rem; }
+    .grid.two { grid-template-columns: 1fr 1fr; }
+    .grid.three { grid-template-columns: 1fr 1fr 1fr; }
+    @media (max-width: 760px) {
+      .grid.two, .grid.three { grid-template-columns: 1fr; }
+    }
+
+    label.field { display: flex; flex-direction: column; gap: 0.32rem; font-size: 0.86rem; color: var(--ink-soft); }
+    label.field span.req::after { content: " *"; color: #9a4d45; }
+    input[type="text"], input[type="email"], input[type="tel"], input[type="url"],
+    input[type="number"], input[type="time"], input[type="date"], select, textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      border-radius: 12px;
+      padding: 0.68rem 0.75rem;
+      font: inherit;
+    }
+    textarea { min-height: 96px; resize: vertical; }
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid rgba(166, 132, 86, 0.28);
+      border-color: var(--gold);
+    }
+
+    .choice-row, .check-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 999px;
+      padding: 0.42rem 0.75rem;
+      font-size: 0.86rem;
+      cursor: pointer;
+      scroll-margin-bottom: 120px;
+    }
+    .chip input { accent-color: var(--gold-deep); }
+    .chip:has(input:checked) {
+      border-color: var(--gold);
+      background: #fbf6ef;
+    }
+
+    .hours { width: 100%; border-collapse: collapse; }
+    .hours th, .hours td { text-align: left; padding: 0.45rem 0.3rem; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+    .hours th { color: var(--ink-soft); font-weight: 500; }
+    .hours input[type="time"] { padding: 0.4rem 0.45rem; }
+
+    .palette-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      gap: 0.55rem;
+    }
+    .swatch {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 14px;
+      padding: 0.5rem 0.4rem 0.45rem;
+      cursor: pointer;
+      text-align: center;
+    }
+    .swatch .dots { display: flex; justify-content: center; gap: 0.28rem; margin-bottom: 0.3rem; }
+    .swatch i {
+      width: 18px; height: 18px; border-radius: 50%;
+      display: inline-block; border: 1px solid rgba(0,0,0,0.08);
+    }
+    .swatch span { font-size: 0.72rem; color: var(--ink-soft); }
+    .swatch.selected { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(166,132,86,0.18); }
+
+    .color-pick {
+      display: grid;
+      grid-template-columns: 56px 1fr;
+      gap: 0.6rem;
+      align-items: center;
+    }
+    input[type="color"] {
+      width: 56px; height: 42px; border: 1px solid var(--line);
+      border-radius: 12px; background: #fff; padding: 0.2rem;
+    }
+
+    .preview {
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      min-height: 210px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 1.2rem;
+      color: #fff;
+      background: #1a1714;
+    }
+    .preview.light { color: #2b241f; }
+    .preview .preview-name { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 1.8rem; }
+    .preview .preview-cats { letter-spacing: 0.16em; text-transform: uppercase; font-size: 0.68rem; opacity: 0.8; margin: 0.4rem 0 0.9rem; }
+    .preview button {
+      align-self: flex-start;
+      border: 0;
+      border-radius: 999px;
+      padding: 0.55rem 1rem;
+      color: #fff;
+      font: inherit;
+    }
+
+    .repeat {
+      border: 1px dashed var(--line);
+      border-radius: 14px;
+      padding: 0.9rem;
+      margin-bottom: 0.7rem;
+      background: #fff;
+    }
+    .repeat-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.6rem;
+    }
+
+    button, .btn {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      padding: 0.58rem 0.95rem;
+    }
+    .btn-primary {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+    .btn-gold {
+      background: var(--gold-deep);
+      color: #fff;
+      border-color: var(--gold-deep);
+    }
+    .btn-quiet { background: transparent; }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+    .logo-box {
+      border: 1px dashed var(--line);
+      border-radius: 14px;
+      padding: 0.8rem;
+      background: #fff;
+      min-height: 92px;
+    }
+    .logo-box img { max-height: 72px; max-width: 180px; display: block; margin-top: 0.5rem; }
+
+    .sticky {
+      position: sticky;
+      bottom: 0;
+      background: rgba(244, 239, 232, 0.92);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid var(--line);
+      padding: 0.75rem 0;
+      margin-top: 0.4rem;
+    }
+    .sticky .wrap { display: flex; justify-content: space-between; gap: 0.7rem; align-items: center; flex-wrap: wrap; }
+    .status { font-size: 0.84rem; color: var(--ink-soft); }
+    .status.ok { color: var(--ok); }
+
+    .finish { padding: 1.3rem; margin: 0.4rem 0 1.4rem; }
+    .brief-preview {
+      white-space: pre-wrap;
+      background: #2b241f;
+      color: #f6efe6;
+      border-radius: 14px;
+      padding: 1rem;
+      font-size: 0.78rem;
+      max-height: 280px;
+      overflow: auto;
+      display: none;
+    }
+
+    .print-only { display: none; }
+
+    @media print {
+      body { background: #fff; }
+      .no-print, .sticky, nav.steps, .owner-note { display: none !important; }
+      .card, .finish { box-shadow: none; break-inside: avoid; }
+      .print-only { display: block; }
+      .brief-preview { display: block !important; max-height: none; background: #fff; color: #000; border: 1px solid #ccc; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero wrap">
+    <div class="eyebrow">Booking website setup</div>
+    <h1>Tell us about your salon</h1>
+    <div class="gold-line"></div>
+    <p class="muted" style="max-width: 40rem;">
+      Please fill this form so we can set up your online booking system: your name, colours, staff, treatments, and booking rules.
+      It takes about 15–20 minutes. You can save and come back later on the same computer.
+    </p>
+  </header>
+
+  <main class="wrap">
+    <aside class="owner-note no-print">
+      <p class="small" style="margin:0 0 0.35rem;"><strong>How to use this form</strong></p>
+      <p class="small muted" style="margin:0;">
+        Salon: open this file in Chrome, Safari, or Edge, fill every section, then click
+        <em>Download completed brief</em> and email that file back with your logo.
+        Setup: paste the brief into Cursor and say: “Rebrand a copy of the Be Beauty Bar booking system for this salon. Use these colours. Do not change bbbar.co.uk.”
+      </p>
+    </aside>
+
+    <nav class="steps no-print" aria-label="Form sections">
+      <a href="#business">1. Business</a>
+      <a href="#branding">2. Colours</a>
+      <a href="#hours">3. Hours</a>
+      <a href="#team">4. Team</a>
+      <a href="#services">5. Treatments</a>
+      <a href="#rules">6. Rules</a>
+      <a href="#accounts">7. Accounts</a>
+      <a href="#finish">8. Finish</a>
+    </nav>
+
+    <form id="setup-form" autocomplete="on">
+      <section class="card" id="business">
+        <div class="section-kicker">Section 1</div>
+        <h2>Your business</h2>
+        <p class="muted small">These details appear on the booking website, emails, and directions.</p>
+        <div class="grid two">
+          <label class="field"><span class="req">Business name</span>
+            <input name="businessName" type="text" required placeholder="e.g. Willow Beauty Studio" />
+          </label>
+          <label class="field"><span>Trading name, if different</span>
+            <input name="tradingName" type="text" />
+          </label>
+          <label class="field"><span class="req">Business email</span>
+            <input name="businessEmail" type="email" required placeholder="hello@yoursalon.co.uk" />
+          </label>
+          <label class="field"><span class="req">Business phone</span>
+            <input name="businessPhone" type="tel" required placeholder="07…" />
+          </label>
+          <label class="field" style="grid-column: 1 / -1;"><span class="req">Salon address</span>
+            <input name="businessAddress" type="text" required placeholder="Street, town, postcode" />
+          </label>
+          <label class="field"><span>Instagram handle, without @</span>
+            <input name="instagram" type="text" placeholder="yoursalon" />
+          </label>
+          <label class="field"><span>Google review link, if you have one</span>
+            <input name="googleReviewUrl" type="url" placeholder="https://g.page/r/…/review" />
+          </label>
+          <label class="field"><span>Preferred website address</span>
+            <input name="preferredDomain" type="text" placeholder="e.g. yoursalon.co.uk" />
+          </label>
+          <label class="field"><span>Current website, if any</span>
+            <input name="currentWebsite" type="text" />
+          </label>
+          <label class="field" style="grid-column: 1 / -1;"><span>Short welcome sentence for the homepage</span>
+            <input name="homepageLine" type="text" placeholder="e.g. Book nails, brows and lashes online." />
+          </label>
+        </div>
+      </section>
+
+      <section class="card" id="branding">
+        <div class="section-kicker">Section 2</div>
+        <h2>Colours and look</h2>
+        <p class="muted small">Choose the colours you want customers to see. You can pick a ready-made palette, or enter your own brand colours.</p>
+
+        <div class="grid two">
+          <div>
+            <h3>Ready-made palettes</h3>
+            <div class="palette-grid" id="palette-grid"></div>
+            <p class="small muted" style="margin-top:0.7rem;">Or describe your brand in words:</p>
+            <label class="field">
+              <span>e.g. warm nude and gold, clean white clinic, black and blush</span>
+              <input name="brandWords" type="text" />
+            </label>
+          </div>
+          <div>
+            <h3>Live preview</h3>
+            <div class="preview" id="preview">
+              <div class="preview-name" id="preview-name">Your salon</div>
+              <div class="preview-cats" id="preview-cats">Treatments</div>
+              <button type="button" id="preview-btn">Book now</button>
+            </div>
+            <p class="small muted" style="margin-top:0.55rem;">This is a simple colour check, not the finished website.</p>
+          </div>
+        </div>
+
+        <div class="grid two" style="margin-top:1rem;">
+          <label class="field"><span>Main colour</span>
+            <div class="color-pick">
+              <input name="primaryColorPicker" id="primaryColorPicker" type="color" value="#5b2a4e" />
+              <input name="primaryColor" id="primaryColor" type="text" value="#5b2a4e" />
+            </div>
+          </label>
+          <label class="field"><span>Second / accent colour</span>
+            <div class="color-pick">
+              <input name="secondaryColorPicker" id="secondaryColorPicker" type="color" value="#7d3a6b" />
+              <input name="secondaryColor" id="secondaryColor" type="text" value="#7d3a6b" />
+            </div>
+          </label>
+        </div>
+
+        <div style="margin-top:1rem;">
+          <p class="small muted" style="margin-bottom:0.4rem;">Page feel</p>
+          <div class="choice-row">
+            <label class="chip"><input type="radio" name="pageFeel" value="Light and airy" checked /> Light and airy</label>
+            <label class="chip"><input type="radio" name="pageFeel" value="Dark and dramatic" /> Dark and dramatic</label>
+            <label class="chip"><input type="radio" name="pageFeel" value="Soft gradient" /> Soft gradient</label>
+            <label class="chip"><input type="radio" name="pageFeel" value="Match my logo and photos" /> Match my logo and photos</label>
+          </div>
+        </div>
+
+        <div class="grid two" style="margin-top:1rem;">
+          <label class="field"><span>Chosen palette name, if you picked one</span>
+            <input name="paletteName" id="paletteName" type="text" placeholder="e.g. Plum" />
+          </label>
+          <label class="field"><span>Font feel</span>
+            <select name="fontFeel">
+              <option>Keep the elegant current style</option>
+              <option>More modern and simple</option>
+              <option>Soft and romantic</option>
+              <option>Clean clinic / spa</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="logo-box" style="margin-top:1rem;">
+          <label class="field"><span>Logo preview (optional — please also email the original file)</span>
+            <input name="logoFile" id="logoFile" type="file" accept="image/*" />
+          </label>
+          <img id="logoPreview" alt="" hidden />
+        </div>
+
+        <label class="field" style="margin-top:0.9rem;"><span>Anything else about the look?</span>
+          <textarea name="brandingNotes" placeholder="Colours to avoid, photos you want used, whether staff photos should appear, etc."></textarea>
+        </label>
+      </section>
+
+      <section class="card" id="hours">
+        <div class="section-kicker">Section 3</div>
+        <h2>Opening hours</h2>
+        <p class="muted small">Tick Closed for days you do not take bookings. Staff can have their own hours later.</p>
+        <table class="hours" id="hours-table">
+          <thead>
+            <tr><th>Day</th><th>Closed</th><th>Opens</th><th>Closes</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="grid two" style="margin-top:1rem;">
+          <label class="field"><span>Usual appointment gap</span>
+            <select name="slotInterval">
+              <option value="15">Every 15 minutes</option>
+              <option value="30" selected>Every 30 minutes</option>
+              <option value="60">Every 60 minutes</option>
+            </select>
+          </label>
+          <label class="field"><span>Timezone</span>
+            <input name="timezone" type="text" value="United Kingdom" />
+          </label>
+        </div>
+      </section>
+
+      <section class="card" id="team">
+        <div class="section-kicker">Section 4</div>
+        <h2>Your team</h2>
+        <p class="muted small">Add the owner first, then each staff member who takes bookings.</p>
+        <div id="team-list"></div>
+        <button type="button" class="no-print" id="add-staff">Add another person</button>
+      </section>
+
+      <section class="card" id="services">
+        <div class="section-kicker">Section 5</div>
+        <h2>Treatments and prices</h2>
+        <p class="muted small">Add each bookable treatment. Length is how long the appointment takes, including tidy-up time if needed.</p>
+        <div class="grid two" style="margin-bottom:0.9rem;">
+          <label class="field"><span>Treatment groups / categories</span>
+            <input name="categories" type="text" placeholder="e.g. Nails, Lashes, Brows, Facials" />
+          </label>
+          <label class="field"><span>Default deposit</span>
+            <input name="defaultDeposit" type="text" placeholder="e.g. £15 or 20%" />
+          </label>
+        </div>
+        <div id="service-list"></div>
+        <button type="button" class="no-print" id="add-service">Add another treatment</button>
+      </section>
+
+      <section class="card" id="rules">
+        <div class="section-kicker">Section 6</div>
+        <h2>Booking rules and messages</h2>
+        <div class="grid two">
+          <label class="field"><span>How far ahead can customers book?</span>
+            <select name="minAdvance">
+              <option value="Same day allowed">Same day allowed</option>
+              <option value="At least 1 day ahead" selected>At least 1 day ahead</option>
+              <option value="At least 2 days ahead">At least 2 days ahead</option>
+              <option value="Other — see notes">Other — see notes</option>
+            </select>
+          </label>
+          <label class="field"><span>Stop taking next-day bookings after</span>
+            <input name="cutoffTime" type="time" value="18:00" />
+          </label>
+          <label class="field"><span>Full deposit refund if cancelled at least</span>
+            <input name="refundHours" type="number" min="0" max="336" value="48" />
+          </label>
+          <label class="field"><span>Customers should be notified by</span>
+            <select name="notifyBy">
+              <option>Email and text, customer chooses</option>
+              <option>Email only</option>
+              <option>Text only</option>
+            </select>
+          </label>
+        </div>
+
+        <div style="margin-top:0.9rem;">
+          <p class="small muted" style="margin-bottom:0.4rem;">Features to switch on</p>
+          <div class="check-row">
+            <label class="chip"><input type="checkbox" name="featureWaitlist" checked /> Waiting list</label>
+            <label class="chip"><input type="checkbox" name="featureReminders" checked /> Appointment reminders</label>
+            <label class="chip"><input type="checkbox" name="featureRebook" /> Rebook reminders</label>
+            <label class="chip"><input type="checkbox" name="featureReviews" /> Google review requests</label>
+            <label class="chip"><input type="checkbox" name="featureVouchers" /> Gift vouchers</label>
+            <label class="chip"><input type="checkbox" name="featureDailyDiary" checked /> Evening diary email to staff</label>
+          </div>
+        </div>
+
+        <div class="grid two" style="margin-top:0.9rem;">
+          <label class="field"><span>Rebook reminder after how many days?</span>
+            <input name="rebookDays" type="number" min="7" max="365" value="21" />
+          </label>
+          <label class="field"><span>Text message sender name (up to 11 letters)</span>
+            <input name="smsSender" type="text" maxlength="11" placeholder="e.g. WillowSalon" />
+          </label>
+        </div>
+
+        <label class="field" style="margin-top:0.9rem;"><span>Cancellation policy</span>
+          <select name="policyChoice" id="policyChoice">
+            <option value="standard">Use the standard policy, with my refund hours above</option>
+            <option value="custom">I will write my own policy below</option>
+          </select>
+        </label>
+        <label class="field" style="margin-top:0.7rem;"><span>Your cancellation policy, if writing your own</span>
+          <textarea name="customPolicy" placeholder="One rule per line."></textarea>
+        </label>
+        <label class="field" style="margin-top:0.7rem;"><span>Other booking notes</span>
+          <textarea name="bookingNotes" placeholder="Patch tests, late arrival, children, parking, deposits for certain treatments, etc."></textarea>
+        </label>
+      </section>
+
+      <section class="card" id="accounts">
+        <div class="section-kicker">Section 7</div>
+        <h2>Website, payments, and accounts</h2>
+        <p class="muted small">Card deposits should go into the salon’s own bank account. Please do not type passwords or secret keys on this form. We will collect those separately, in a safe way.</p>
+        <div class="grid two">
+          <label class="field"><span>Who should own the web address?</span>
+            <select name="domainOwner">
+              <option>The salon</option>
+              <option>The person setting up the website</option>
+              <option>Not sure yet</option>
+            </select>
+          </label>
+          <label class="field"><span>Do you already have a Stripe account?</span>
+            <select name="hasStripe">
+              <option>Yes</option>
+              <option>No, please help me set one up</option>
+              <option>I do not want card deposits yet</option>
+            </select>
+          </label>
+          <label class="field"><span>Owner login email for the admin diary</span>
+            <input name="adminEmail" type="email" placeholder="Usually the business email" />
+          </label>
+          <label class="field"><span>Email name customers should see</span>
+            <input name="emailFromName" type="text" placeholder="e.g. Willow Beauty Studio" />
+          </label>
+        </div>
+        <label class="field" style="margin-top:0.8rem;"><span>Launch notes or dates to avoid</span>
+          <textarea name="launchNotes" placeholder="e.g. Please go live after 12 January. Existing bookings will be added by hand."></textarea>
+        </label>
+      </section>
+
+      <section class="finish" id="finish">
+        <div class="section-kicker">Section 8</div>
+        <h2>Send it back</h2>
+        <p class="muted">When you are happy with the answers, download the completed brief and email it back with your logo. Keep a copy for yourself.</p>
+        <div class="actions no-print">
+          <button type="button" class="btn-gold" id="download-brief">Download completed brief</button>
+          <button type="button" class="btn-primary" id="download-filled">Download filled form</button>
+          <button type="button" id="print-form">Print or save as PDF</button>
+          <button type="button" class="btn-quiet" id="show-brief">Preview brief</button>
+        </div>
+        <p class="small muted" id="finish-help" style="margin-top:0.8rem;">Please attach: logo file, and any brand photos or colour samples.</p>
+        <pre class="brief-preview" id="brief-preview"></pre>
+      </section>
+    </form>
+  </main>
+
+  <div class="sticky no-print">
+    <div class="wrap">
+      <div class="status" id="save-status">Draft saves automatically on this computer.</div>
+      <div class="actions">
+        <button type="button" id="save-now">Save draft</button>
+        <button type="button" class="btn-gold" id="download-brief-2">Download completed brief</button>
+      </div>
+    </div>
+  </div>
+
+  <template id="staff-template">
+    <div class="repeat staff-card">
+      <div class="repeat-head">
+        <strong>Team member</strong>
+        <button type="button" class="btn-quiet remove-staff no-print">Remove</button>
+      </div>
+      <div class="grid two">
+        <label class="field"><span>Name</span><input data-field="name" type="text" /></label>
+        <label class="field"><span>Role</span>
+          <select data-field="role">
+            <option>Owner</option>
+            <option>Staff</option>
+          </select>
+        </label>
+        <label class="field"><span>Email</span><input data-field="email" type="email" /></label>
+        <label class="field"><span>Instagram, optional</span><input data-field="instagram" type="text" /></label>
+        <label class="field" style="grid-column: 1 / -1;"><span>Treatments they offer</span><input data-field="treatments" type="text" placeholder="e.g. All nail treatments" /></label>
+        <label class="field" style="grid-column: 1 / -1;"><span>Working days and hours, if different from salon hours</span><input data-field="hours" type="text" placeholder="e.g. Tue–Sat 9:00–17:00" /></label>
+        <label class="field"><span>Short bio, optional</span><input data-field="bio" type="text" /></label>
+        <label class="field"><span>Include a photo on the booking page?</span>
+          <select data-field="photo">
+            <option>Yes, I will send a photo</option>
+            <option>No, use their initial</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  </template>
+
+  <template id="service-template">
+    <div class="repeat service-card">
+      <div class="repeat-head">
+        <strong>Treatment</strong>
+        <button type="button" class="btn-quiet remove-service no-print">Remove</button>
+      </div>
+      <div class="grid three">
+        <label class="field"><span>Name</span><input data-field="name" type="text" /></label>
+        <label class="field"><span>Category</span><input data-field="category" type="text" placeholder="Nails" /></label>
+        <label class="field"><span>Who offers it</span><input data-field="staff" type="text" placeholder="Everyone / name" /></label>
+        <label class="field"><span>Length in minutes</span><input data-field="duration" type="number" min="5" step="5" /></label>
+        <label class="field"><span>Price £</span><input data-field="price" type="number" min="0" step="0.5" /></label>
+        <label class="field"><span>Deposit</span><input data-field="deposit" type="text" placeholder="£15 or 20% or none" /></label>
+        <label class="field" style="grid-column: 1 / -1;"><span>Short description</span><input data-field="description" type="text" /></label>
+        <label class="field" style="grid-column: 1 / -1;"><span>Add-ons, optional</span><input data-field="addons" type="text" placeholder="e.g. Nail art +£8, French tips +£5" /></label>
+      </div>
+    </div>
+  </template>
+
+  <script id="saved-snapshot" type="application/json"></script>
+  <script>
+    const STORAGE_KEY = "salon-booking-setup-form-v1";
+    const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    const PALETTES = [
+      { name: "Plum", primary: "#5b2a4e", secondary: "#7d3a6b" },
+      { name: "Rose", primary: "#8a2d52", secondary: "#a8385f" },
+      { name: "Navy", primary: "#1e3a5f", secondary: "#2c5282" },
+      { name: "Burgundy", primary: "#5e1f2d", secondary: "#842d40" },
+      { name: "Emerald", primary: "#1f5141", secondary: "#2f7359" },
+      { name: "Copper", primary: "#7a4520", secondary: "#9a5a2e" },
+      { name: "Mocha", primary: "#78350f", secondary: "#a8a29e" },
+      { name: "Sage", primary: "#4d7c0f", secondary: "#78716c" },
+      { name: "Wine & blush", primary: "#881337", secondary: "#fda4af" },
+      { name: "Hot pink", primary: "#be185d", secondary: "#f472b6" },
+      { name: "Champagne", primary: "#7a5a2a", secondary: "#c9a39a" },
+      { name: "Charcoal", primary: "#2b2b2b", secondary: "#444444" }
+    ];
+
+    const form = document.getElementById("setup-form");
+    const statusEl = document.getElementById("save-status");
+
+    function $(id) { return document.getElementById(id); }
+
+    function buildHours() {
+      const tbody = document.querySelector("#hours-table tbody");
+      tbody.innerHTML = DAYS.map((day) => `
+        <tr>
+          <td>${day}</td>
+          <td><input type="checkbox" name="closed_${day}" /></td>
+          <td><input type="time" name="open_${day}" value="09:00" /></td>
+          <td><input type="time" name="close_${day}" value="17:00" /></td>
+        </tr>
+      `).join("");
+    }
+
+    function buildPalettes() {
+      const grid = $("palette-grid");
+      grid.innerHTML = PALETTES.map((p) => `
+        <button type="button" class="swatch" data-name="${p.name}" data-primary="${p.primary}" data-secondary="${p.secondary}">
+          <div class="dots"><i style="background:${p.primary}"></i><i style="background:${p.secondary}"></i></div>
+          <span>${p.name}</span>
+        </button>
+      `).join("");
+      grid.addEventListener("click", (event) => {
+        const btn = event.target.closest(".swatch");
+        if (!btn) return;
+        setColors(btn.dataset.primary, btn.dataset.secondary, btn.dataset.name);
+        saveDraft();
+      });
+    }
+
+    function addStaff(data) {
+      const node = $("staff-template").content.firstElementChild.cloneNode(true);
+      $("team-list").appendChild(node);
+      if (data) fillRepeat(node, data);
+      node.querySelector(".remove-staff").addEventListener("click", () => {
+        node.remove();
+        saveDraft();
+      });
+    }
+
+    function addService(data) {
+      const node = $("service-template").content.firstElementChild.cloneNode(true);
+      $("service-list").appendChild(node);
+      if (data) fillRepeat(node, data);
+      node.querySelector(".remove-service").addEventListener("click", () => {
+        node.remove();
+        saveDraft();
+      });
+    }
+
+    function fillRepeat(card, data) {
+      card.querySelectorAll("[data-field]").forEach((input) => {
+        if (data[input.dataset.field] != null) input.value = data[input.dataset.field];
+      });
+    }
+
+    function readRepeat(selector) {
+      return [...document.querySelectorAll(selector)].map((card) => {
+        const row = {};
+        card.querySelectorAll("[data-field]").forEach((input) => {
+          row[input.dataset.field] = input.value.trim();
+        });
+        return row;
+      }).filter((row) => Object.values(row).some(Boolean));
+    }
+
+    function setColors(primary, secondary, paletteName) {
+      $("primaryColor").value = primary;
+      $("secondaryColor").value = secondary;
+      $("primaryColorPicker").value = primary;
+      $("secondaryColorPicker").value = secondary;
+      if (paletteName != null) $("paletteName").value = paletteName;
+      document.querySelectorAll(".swatch").forEach((el) => {
+        el.classList.toggle("selected", el.dataset.primary === primary && el.dataset.secondary === secondary);
+      });
+      updatePreview();
+    }
+
+    function hexOrFallback(value, fallback) {
+      return /^#([0-9a-f]{6})$/i.test(value) ? value : fallback;
+    }
+
+    function updatePreview() {
+      const name = form.businessName.value.trim() || "Your salon";
+      const cats = form.categories.value.trim() || "Treatments";
+      const primary = hexOrFallback(form.primaryColor.value.trim(), "#5b2a4e");
+      const secondary = hexOrFallback(form.secondaryColor.value.trim(), "#7d3a6b");
+      const feel = (form.querySelector('input[name="pageFeel"]:checked') || {}).value || "";
+      const preview = $("preview");
+      $("preview-name").textContent = name;
+      $("preview-cats").textContent = cats;
+      $("preview-btn").style.background = primary;
+      preview.classList.toggle("light", feel === "Light and airy");
+      if (feel === "Light and airy") {
+        preview.style.background = `linear-gradient(160deg, #fff, ${secondary}22)`;
+        preview.style.color = "#2b241f";
+      } else if (feel === "Soft gradient") {
+        preview.style.background = `linear-gradient(145deg, ${primary}, ${secondary})`;
+        preview.style.color = "#fff";
+      } else {
+        preview.style.background = `linear-gradient(160deg, #161311, ${primary})`;
+        preview.style.color = "#fff";
+      }
+    }
+
+    function fieldValue(name) {
+      const el = form.elements[name];
+      if (!el) return "";
+      if (el.type === "checkbox") return el.checked;
+      return (el.value || "").trim();
+    }
+
+    function collect() {
+      const hours = DAYS.map((day) => ({
+        day,
+        closed: form.elements["closed_" + day].checked,
+        open: form.elements["open_" + day].value,
+        close: form.elements["close_" + day].value
+      }));
+      return {
+        businessName: fieldValue("businessName"),
+        tradingName: fieldValue("tradingName"),
+        businessEmail: fieldValue("businessEmail"),
+        businessPhone: fieldValue("businessPhone"),
+        businessAddress: fieldValue("businessAddress"),
+        instagram: fieldValue("instagram"),
+        googleReviewUrl: fieldValue("googleReviewUrl"),
+        preferredDomain: fieldValue("preferredDomain"),
+        currentWebsite: fieldValue("currentWebsite"),
+        homepageLine: fieldValue("homepageLine"),
+        brandWords: fieldValue("brandWords"),
+        paletteName: fieldValue("paletteName"),
+        primaryColor: fieldValue("primaryColor"),
+        secondaryColor: fieldValue("secondaryColor"),
+        pageFeel: (form.querySelector('input[name="pageFeel"]:checked') || {}).value || "",
+        fontFeel: fieldValue("fontFeel"),
+        brandingNotes: fieldValue("brandingNotes"),
+        logoName: $("logoFile").files[0] ? $("logoFile").files[0].name : "",
+        hours,
+        slotInterval: (form.querySelector('select[name="slotInterval"]') || {}).value || fieldValue("slotInterval"),
+        timezone: fieldValue("timezone"),
+        team: readRepeat(".staff-card"),
+        categories: fieldValue("categories"),
+        defaultDeposit: fieldValue("defaultDeposit"),
+        services: readRepeat(".service-card"),
+        minAdvance: fieldValue("minAdvance"),
+        cutoffTime: fieldValue("cutoffTime"),
+        refundHours: fieldValue("refundHours"),
+        notifyBy: fieldValue("notifyBy"),
+        featureWaitlist: fieldValue("featureWaitlist"),
+        featureReminders: fieldValue("featureReminders"),
+        featureRebook: fieldValue("featureRebook"),
+        featureReviews: fieldValue("featureReviews"),
+        featureVouchers: fieldValue("featureVouchers"),
+        featureDailyDiary: fieldValue("featureDailyDiary"),
+        rebookDays: fieldValue("rebookDays"),
+        smsSender: fieldValue("smsSender"),
+        policyChoice: fieldValue("policyChoice"),
+        customPolicy: fieldValue("customPolicy"),
+        bookingNotes: fieldValue("bookingNotes"),
+        domainOwner: fieldValue("domainOwner"),
+        hasStripe: fieldValue("hasStripe"),
+        adminEmail: fieldValue("adminEmail"),
+        emailFromName: fieldValue("emailFromName"),
+        launchNotes: fieldValue("launchNotes")
+      };
+    }
+
+    function yesNo(value) { return value ? "Yes" : "No"; }
+    function line(label, value) { return `${label}: ${value || "—"}`; }
+
+    function buildBrief(data) {
+      const hours = data.hours.map((h) => h.closed ? `${h.day}: Closed` : `${h.day}: ${h.open}–${h.close}`).join("\n");
+      const team = data.team.length ? data.team.map((p, i) =>
+        `${i + 1}. ${p.name || "Unnamed"} (${p.role || "Staff"})\n   Email: ${p.email || "—"}\n   Instagram: ${p.instagram || "—"}\n   Treatments: ${p.treatments || "—"}\n   Hours: ${p.hours || "Same as salon"}\n   Bio: ${p.bio || "—"}\n   Photo: ${p.photo || "—"}`
+      ).join("\n") : "None listed";
+      const services = data.services.length ? data.services.map((s, i) =>
+        `${i + 1}. ${s.name || "Untitled"} | ${s.category || "—"} | ${s.duration || "—"} min | £${s.price || "—"} | Deposit: ${s.deposit || data.defaultDeposit || "—"}\n   Staff: ${s.staff || "—"}\n   ${s.description || ""}\n   Add-ons: ${s.addons || "None"}`
+      ).join("\n") : "None listed";
+
+      return [
+        "SALON BOOKING SETUP BRIEF",
+        "Please rebrand a COPY of the Be Beauty Bar booking system for this salon.",
+        "Do not change the live Be Beauty Bar website (bbbar.co.uk).",
+        "Create a separate website, database, and payment/email/SMS accounts.",
+        "Replace leftover Be Beauty Bar / bbbar.co.uk wording, including page titles, email sender defaults, and Content Studio defaults.",
+        "Apply the colours and look below. The current Be Beauty Bar site uses a fixed Midnight design, so this copy needs its own colour branding.",
+        "",
+        "=== BUSINESS ===",
+        line("Business name", data.businessName),
+        line("Trading name", data.tradingName),
+        line("Business email", data.businessEmail),
+        line("Business phone", data.businessPhone),
+        line("Address", data.businessAddress),
+        line("Instagram", data.instagram),
+        line("Google review link", data.googleReviewUrl),
+        line("Preferred web address", data.preferredDomain),
+        line("Current website", data.currentWebsite),
+        line("Homepage welcome line", data.homepageLine),
+        "",
+        "=== COLOURS AND LOOK ===",
+        line("Palette", data.paletteName),
+        line("Main colour", data.primaryColor),
+        line("Second colour", data.secondaryColor),
+        line("Page feel", data.pageFeel),
+        line("Font feel", data.fontFeel),
+        line("Brand words", data.brandWords),
+        line("Logo file", data.logoName || "To be attached separately"),
+        line("Branding notes", data.brandingNotes),
+        "",
+        "=== HOURS ===",
+        hours,
+        line("Appointment gap (minutes)", data.slotInterval),
+        line("Timezone", data.timezone),
+        "",
+        "=== TEAM ===",
+        team,
+        "",
+        "=== TREATMENTS ===",
+        line("Categories", data.categories),
+        line("Default deposit", data.defaultDeposit),
+        services,
+        "",
+        "=== BOOKING RULES ===",
+        line("How far ahead", data.minAdvance),
+        line("Cutoff time", data.cutoffTime),
+        line("Refund window (hours)", data.refundHours),
+        line("Notifications", data.notifyBy),
+        line("Waiting list", yesNo(data.featureWaitlist)),
+        line("Appointment reminders", yesNo(data.featureReminders)),
+        line("Rebook reminders", yesNo(data.featureRebook)),
+        line("Rebook after days", data.rebookDays),
+        line("Google review requests", yesNo(data.featureReviews)),
+        line("Gift vouchers", yesNo(data.featureVouchers)),
+        line("Evening diary email", yesNo(data.featureDailyDiary)),
+        line("SMS sender name", data.smsSender),
+        line("Cancellation policy", data.policyChoice === "custom" ? "Custom" : "Standard policy with the refund hours above"),
+        data.policyChoice === "custom" ? (data.customPolicy || "—") : "",
+        line("Other notes", data.bookingNotes),
+        "",
+        "=== ACCOUNTS ===",
+        line("Domain owner", data.domainOwner),
+        line("Stripe", data.hasStripe),
+        line("Admin login email", data.adminEmail),
+        line("Email from name", data.emailFromName),
+        line("Launch notes", data.launchNotes),
+        "",
+        "Do not ask the salon to paste secret keys into Cursor chat. Collect Stripe, email, and SMS keys separately."
+      ].filter((row, i, arr) => !(row === "" && arr[i - 1] === "")).join("\n");
+    }
+
+    function downloadFile(filename, content, type) {
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function slug(value) {
+      return (value || "salon").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "salon";
+    }
+
+    function saveDraft() {
+      const payload = {
+        data: collect(),
+        pageFeel: (form.querySelector('input[name="pageFeel"]:checked') || {}).value || ""
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      statusEl.textContent = "Draft saved on this computer.";
+      statusEl.classList.add("ok");
+    }
+
+    function applySavedData(data) {
+        Object.entries(data).forEach(([key, value]) => {
+          const el = form.elements[key];
+          if (!el || key === "hours" || key === "team" || key === "services") return;
+          if (el.type === "checkbox") el.checked = Boolean(value);
+          else if (typeof value === "string" || typeof value === "number") el.value = value;
+        });
+        if (data.pageFeel) {
+          const radio = form.querySelector(`input[name="pageFeel"][value="${data.pageFeel}"]`);
+          if (radio) radio.checked = true;
+        }
+        (data.hours || []).forEach((h) => {
+          if (!form.elements["closed_" + h.day]) return;
+          form.elements["closed_" + h.day].checked = Boolean(h.closed);
+          form.elements["open_" + h.day].value = h.open || "09:00";
+          form.elements["close_" + h.day].value = h.close || "17:00";
+        });
+        $("team-list").innerHTML = "";
+        $("service-list").innerHTML = "";
+        (data.team && data.team.length ? data.team : [{}]).forEach(addStaff);
+        (data.services && data.services.length ? data.services : [{}, {}, {}]).forEach(addService);
+        setColors(data.primaryColor || "#5b2a4e", data.secondaryColor || "#7d3a6b", data.paletteName || "");
+    }
+
+    function restoreDraft() {
+      const snapshot = document.getElementById("saved-snapshot");
+      if (snapshot && snapshot.textContent.trim()) {
+        try {
+          applySavedData(JSON.parse(snapshot.textContent));
+          statusEl.textContent = "Completed answers loaded.";
+          return;
+        } catch (err) {
+          console.warn(err);
+        }
+      }
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      try {
+        const saved = JSON.parse(raw);
+        const data = saved.data || {};
+        applySavedData(data);
+        statusEl.textContent = "Previous draft restored.";
+      } catch (err) {
+        console.warn(err);
+      }
+    }
+
+    function downloadBrief() {
+      const data = collect();
+      if (!data.businessName) {
+        alert("Please add the business name before downloading.");
+        form.businessName.focus();
+        return;
+      }
+      const brief = buildBrief(data);
+      $("brief-preview").textContent = brief;
+      downloadFile(`${slug(data.businessName)}-setup-brief.txt`, brief, "text/plain");
+      statusEl.textContent = "Completed brief downloaded. Email that file back with the logo.";
+      statusEl.classList.add("ok");
+    }
+
+    function downloadFilledForm() {
+      saveDraft();
+      const live = collect();
+      const clone = document.documentElement.cloneNode(true);
+      let snapshot = clone.querySelector("#saved-snapshot");
+      if (!snapshot) {
+        snapshot = document.createElement("script");
+        snapshot.id = "saved-snapshot";
+        snapshot.type = "application/json";
+        const mainScript = clone.querySelector("script:not(#saved-snapshot)");
+        clone.querySelector("body").insertBefore(snapshot, mainScript);
+      }
+      snapshot.textContent = JSON.stringify(live);
+      downloadFile(`${slug(live.businessName)}-setup-form.html`, "<!DOCTYPE html>\n" + clone.outerHTML, "text/html");
+    }
+
+    buildHours();
+    buildPalettes();
+    addStaff({ role: "Owner" });
+    addService();
+    addService();
+    addService();
+    restoreDraft();
+    updatePreview();
+
+    form.addEventListener("input", () => {
+      updatePreview();
+      saveDraft();
+    });
+    form.addEventListener("change", () => {
+      updatePreview();
+      saveDraft();
+    });
+
+    $("primaryColorPicker").addEventListener("input", () => {
+      $("primaryColor").value = $("primaryColorPicker").value;
+      $("paletteName").value = "";
+      updatePreview();
+    });
+    $("secondaryColorPicker").addEventListener("input", () => {
+      $("secondaryColor").value = $("secondaryColorPicker").value;
+      $("paletteName").value = "";
+      updatePreview();
+    });
+    $("primaryColor").addEventListener("input", () => {
+      const v = $("primaryColor").value.trim();
+      if (/^#([0-9a-f]{6})$/i.test(v)) $("primaryColorPicker").value = v;
+      updatePreview();
+    });
+    $("secondaryColor").addEventListener("input", () => {
+      const v = $("secondaryColor").value.trim();
+      if (/^#([0-9a-f]{6})$/i.test(v)) $("secondaryColorPicker").value = v;
+      updatePreview();
+    });
+    $("logoFile").addEventListener("change", () => {
+      const file = $("logoFile").files[0];
+      const img = $("logoPreview");
+      if (!file) { img.hidden = true; return; }
+      img.src = URL.createObjectURL(file);
+      img.hidden = false;
+    });
+
+    $("add-staff").addEventListener("click", () => { addStaff({ role: "Staff" }); saveDraft(); });
+    $("add-service").addEventListener("click", () => { addService(); saveDraft(); });
+    $("save-now").addEventListener("click", saveDraft);
+    $("download-brief").addEventListener("click", downloadBrief);
+    $("download-brief-2").addEventListener("click", downloadBrief);
+    $("download-filled").addEventListener("click", downloadFilledForm);
+    $("print-form").addEventListener("click", () => {
+      $("brief-preview").style.display = "block";
+      $("brief-preview").textContent = buildBrief(collect());
+      window.print();
+    });
+    $("show-brief").addEventListener("click", () => {
+      const preview = $("brief-preview");
+      preview.style.display = preview.style.display === "block" ? "none" : "block";
+      preview.textContent = buildBrief(collect());
+    });
+  </script>
+</body>
+</html>
